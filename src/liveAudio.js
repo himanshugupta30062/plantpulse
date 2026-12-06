@@ -60,6 +60,7 @@ export class GeminiLiveMicrophone {
     this.turnHandled = false;
     this.metrics = { startedAt: null, tokenReceivedAt: null, setupCompleteAt: null, microphoneStartedAt: null, firstAudioFrameAt: null, firstTranscriptAt: null, finalTranscriptAt: null };
     this.audioLevelSamples = [];
+    this.initialAudioLevelSamples = [];
   }
 
   getMetrics() {
@@ -73,6 +74,7 @@ export class GeminiLiveMicrophone {
       firstTranscriptAfterMicMs: elapsed(this.metrics.firstTranscriptAt, this.metrics.microphoneStartedAt),
       finalTranscriptAfterMicMs: elapsed(this.metrics.finalTranscriptAt, this.metrics.microphoneStartedAt),
       audioInputLevel: audioLevels,
+      initialAudioLevel: summarizeAudioLevels(this.initialAudioLevelSamples),
       timingClock: 'performance.now() in the browser; client-side measurements',
       audioLevelNote: 'Relative dBFS from microphone PCM frames; not calibrated dBA and not a validated factory-noise measurement.',
     };
@@ -209,7 +211,9 @@ export class GeminiLiveMicrophone {
         sumSquares += input[i] * input[i];
         peak = Math.max(peak, Math.abs(input[i]));
       }
-      this.audioLevelSamples.push({ rms: Math.sqrt(sumSquares / input.length), peak });
+      const levelFrame = { rms: Math.sqrt(sumSquares / input.length), peak };
+      this.audioLevelSamples.push(levelFrame);
+      if (now - this.metrics.microphoneStartedAt <= 1500) this.initialAudioLevelSamples.push(levelFrame);
       const pcm = downsampleToPcm16(input, this.audioContext.sampleRate, 16000);
       if (!pcm.length) return;
       this.socket.send(JSON.stringify({
