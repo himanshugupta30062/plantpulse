@@ -141,7 +141,7 @@ app.post('/api/live/token', async (req, res) => {
   try {
     const result = await createEphemeralLiveToken({
       apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY,
-      model: process.env.GEMINI_LIVE_MODEL || 'gemini-3.1-flash-live-preview',
+      model: process.env.GEMINI_LIVE_MODEL || 'gemini-3.5-transcribe-live',
     });
     res.set('Cache-Control', 'no-store');
     res.json(result);
