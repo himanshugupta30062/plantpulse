@@ -107,6 +107,8 @@ export function runValidationSuite() {
       expectedSop: testCase.expectedSop,
       retrievedSops: retrievedIds,
       retrievedTop1: retrievedIds[0] || null,
+      resolvedMachineId,
+      machineResolutionPassed: testCase.machineId ? machineMatch.machines?.some((machine) => machine.id === testCase.machineId) === true : true,
       rank: rank >= 0 ? rank + 1 : null,
       reciprocalRank: rank >= 0 ? 1 / (rank + 1) : 0,
       top1Passed: retrievedIds[0] === testCase.expectedSop,
@@ -118,6 +120,7 @@ export function runValidationSuite() {
   const retrievalTimes = sopResults.map((result) => result.retrievalMs);
   const top1Passed = sopResults.filter((result) => result.top1Passed).length;
   const recallAt3Passed = sopResults.filter((result) => result.recallAt3Passed).length;
+  const machineResolutionPassed = sopResults.filter((result) => result.machineResolutionPassed).length;
   const mrr = sopResults.reduce((sum, result) => sum + result.reciprocalRank, 0) / (sopResults.length || 1);
   const db = readDb();
 
@@ -128,6 +131,11 @@ export function runValidationSuite() {
       version: '1.1',
       cases: SOP_EVAL_CASES.length,
       modality: 'Text transcripts; no microphone audio or real factory-noise recordings',
+    },
+    machineResolution: {
+      accuracyPct: Math.round((machineResolutionPassed / SOP_EVAL_CASES.length) * 100),
+      passed: machineResolutionPassed,
+      total: SOP_EVAL_CASES.length,
     },
     sopRetrieval: {
       top1AccuracyPct: Math.round((top1Passed / SOP_EVAL_CASES.length) * 100),
