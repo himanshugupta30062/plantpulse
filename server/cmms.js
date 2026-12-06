@@ -26,8 +26,8 @@ export function getCmmsConfig() {
     }
   }
   return {
-    configured: external || sandbox,
-    mode: maintainx && external ? 'maintainx_rest' : external ? 'external_webhook' : sandbox ? 'sandbox' : 'disabled',
+    configured: maintainx ? external : external || sandbox,
+    mode: maintainx ? external ? 'maintainx_rest' : 'maintainx_not_configured' : external ? 'external_webhook' : sandbox ? 'sandbox' : 'disabled',
     provider: maintainx ? 'maintainx' : 'generic_webhook',
     url: displayUrl,
     verification: external ? 'not_verified' : sandbox ? 'local_sandbox' : 'disabled',
