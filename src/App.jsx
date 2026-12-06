@@ -1089,25 +1089,19 @@ export default function App() {
               {pendingAction && (
                 <div className="confirm-box">
                   <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--status-warning-text)' }}>
-                    Confirmation Gate — Approval Required Before Backend Write
+                    Operator confirmation — review before creating a work order
                   </div>
                   <div style={{ fontSize: 13, marginBottom: 10 }}>
                     Create Incident &amp; Work Order for <strong>{pendingAction.machineName}</strong>: &ldquo;{pendingAction.symptom}&rdquo; (Ref: {pendingAction.sopRef}) and notify Shift B?
                   </div>
-                  {authUser?.role === 'admin' ? (
-                    <div style={{ display: 'flex', gap: 10 }}>
-                      <button className="btn success" onClick={() => handleConfirmation(true)}>
-                        <CheckCircle2 size={15} /> Approve &amp; Execute
-                      </button>
-                      <button className="btn danger" onClick={() => handleConfirmation(false)}>
-                        <XCircle size={15} /> Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="auth-notice">
-                      Admin approval is required to create a work order.
-                    </div>
-                  )}
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <button className="btn success" onClick={() => handleConfirmation(true)}>
+                      <CheckCircle2 size={15} /> Confirm &amp; Create
+                    </button>
+                    <button className="btn danger" onClick={() => handleConfirmation(false)}>
+                      <XCircle size={15} /> Cancel
+                    </button>
+                  </div>
                 </div>
               )}
 
