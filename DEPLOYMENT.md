@@ -19,6 +19,8 @@ The examples use the existing project:
 - Workload Identity Pool: `github-pool`
 - Provider: `github-provider`
 - Deployer service account: `github-deployer`
+- Existing Cloud Run service: `plantpulse-git`
+- Cloud Run region: `me-central1`
 
 Enable the required APIs:
 
@@ -94,27 +96,36 @@ If Cloud Build reports that its build service account lacks permission, grant th
 Cloud Build service account the specific role named in that error; do not grant broad
 Owner or Editor access as a workaround.
 
-## 2. Add GitHub Actions repository variables
+## 2. GitHub Actions configuration
 
-In GitHub, open **Settings → Secrets and variables → Actions → Variables** and add:
+The workflow has safe defaults for the project, WIF provider, deployer service account,
+Cloud Run service, and region listed above. You do not need to create GitHub variables
+for these values unless you want to override them.
 
-| Variable | Value |
+Optional overrides can be added in **GitHub → Settings → Secrets and variables →
+Actions → Variables**:
+
+| Variable | Default value |
 | --- | --- |
 | `GCP_PROJECT_ID` | `plantpulse-ai-prototype-2026` |
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/574018891058/locations/global/workloadIdentityPools/github-pool/providers/github-provider` |
 | `GCP_DEPLOY_SERVICE_ACCOUNT` | `github-deployer@plantpulse-ai-prototype-2026.iam.gserviceaccount.com` |
-| `CLOUD_RUN_REGION` | `asia-south1` |
+| `CLOUD_RUN_SERVICE` | `plantpulse-git` |
+| `CLOUD_RUN_REGION` | `me-central1` |
 
-Change `CLOUD_RUN_REGION` to the region where you want the service hosted. The current
-workflow default is `asia-south1`; it is independent of the old Developer Connect
-connection's `europe-west1` location.
+The one-time Google Cloud WIF setup in section 1 must still exist. The workflow uses
+these defaults to authenticate; it cannot create the pool, provider, service account,
+or IAM bindings automatically.
+
+Before deploying, the workflow verifies that the target Cloud Run service exists in
+the configured project and region. It fails rather than silently creating a second
+service if the target cannot be found.
 
 ## 3. Keep Gemini credentials in Cloud Run
 
-Do not add `GEMINI_API_KEY` to this repository or to workflow YAML. In the Cloud Run
-service configuration, add it as a Secret Manager-backed environment variable named
-`GEMINI_API_KEY`. The workflow updates only `NODE_ENV`, so it will not overwrite
-the Gemini secret or other existing service environment variables.
+Do not add `GEMINI_API_KEY` to this repository or to workflow YAML. The workflow attaches the existing Secret Manager version as `GEMINI_API_KEY` and
+sets `NODE_ENV=production` plus `GEMINI_LIVE_MODEL=gemini-3.5-transcribe-live`.
+It does not write the Gemini key into the repository or workflow source.
 
 ## 4. Deploy
 
