@@ -30,7 +30,7 @@ export function getCmmsConfig() {
     mode: maintainx ? external ? 'maintainx_rest' : 'maintainx_not_configured' : external ? 'external_webhook' : sandbox ? 'sandbox' : 'disabled',
     provider: maintainx ? 'maintainx' : 'generic_webhook',
     url: displayUrl,
-    verification: external ? 'not_verified' : sandbox ? 'local_sandbox' : 'disabled',
+    verification: maintainx ? external ? 'not_verified' : 'not_configured' : external ? 'not_verified' : sandbox ? 'local_sandbox' : 'disabled',
     description: maintainx
       ? external
         ? 'MaintainX REST API configured. A successful response is recorded per work order; vendor connectivity has not been pre-verified.'
@@ -149,7 +149,7 @@ async function syncWorkOrderToMaintainX(workOrder, {
   if (!apiKey) {
     return {
       synced: false,
-      mode: 'maintainx_rest',
+      mode: 'maintainx_not_configured',
       statusCode: null,
       endpoint: `${baseUrl}/workorders/external/{externalId}`,
       idempotencyKey: payload.idempotencyKey,
