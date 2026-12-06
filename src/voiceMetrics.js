@@ -121,3 +121,17 @@ export function summarizeAudioLevels(frames = []) {
     frameCount: validFrames.length,
   };
 }
+
+export function calculateLiveVoiceTimings(timestamps = {}) {
+  const elapsed = (end, start) => Number.isFinite(end) && Number.isFinite(start)
+    ? Math.max(0, Math.round(end - start))
+    : null;
+  return {
+    tokenProvisionMs: elapsed(timestamps.tokenReceivedAt, timestamps.startedAt),
+    websocketSetupMs: elapsed(timestamps.setupCompleteAt, timestamps.tokenReceivedAt),
+    microphoneStartupMs: elapsed(timestamps.microphoneStartedAt, timestamps.setupCompleteAt),
+    firstAudioFrameAfterMicMs: elapsed(timestamps.firstAudioFrameAt, timestamps.microphoneStartedAt),
+    firstTranscriptAfterMicMs: elapsed(timestamps.firstTranscriptAt, timestamps.microphoneStartedAt),
+    finalTranscriptAfterMicMs: elapsed(timestamps.finalTranscriptAt, timestamps.microphoneStartedAt),
+  };
+}

@@ -18,3 +18,38 @@ test('preserves silence and clips out-of-range samples safely', () => {
 test('rejects invalid sample rates', () => {
   assert.throws(() => downsampleToPcm16(new Float32Array([0]), 0), /valid sample rates/);
 });
+
+import { calculateLiveVoiceTimings } from '../src/voiceMetrics.js';
+
+test('calculates client-side Gemini Live stage timings from monotonic timestamps', () => {
+  assert.deepEqual(calculateLiveVoiceTimings({
+    startedAt: 100,
+    tokenReceivedAt: 180,
+    setupCompleteAt: 260,
+    microphoneStartedAt: 310,
+    firstAudioFrameAt: 330,
+    firstTranscriptAt: 910,
+    finalTranscriptAt: 1450,
+  }), {
+    tokenProvisionMs: 80,
+    websocketSetupMs: 80,
+    microphoneStartupMs: 50,
+    firstAudioFrameAfterMicMs: 20,
+    firstTranscriptAfterMicMs: 600,
+    finalTranscriptAfterMicMs: 1140,
+  });
+});
+
+test('leaves unavailable Live timing stages null and clamps negative clock deltas', () => {
+  assert.deepEqual(calculateLiveVoiceTimings({
+    startedAt: 100,
+    tokenReceivedAt: 90,
+  }), {
+    tokenProvisionMs: 0,
+    websocketSetupMs: null,
+    microphoneStartupMs: null,
+    firstAudioFrameAfterMicMs: null,
+    firstTranscriptAfterMicMs: null,
+    finalTranscriptAfterMicMs: null,
+  });
+});

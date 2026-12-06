@@ -69,6 +69,9 @@ export default function App() {
   const [voiceBenchmarkStatus, setVoiceBenchmarkStatus] = useState('idle');
   const [voiceBenchmarkResult, setVoiceBenchmarkResult] = useState(null);
   const [voiceBenchmarkError, setVoiceBenchmarkError] = useState('');
+  const [liveBenchmarkStatus, setLiveBenchmarkStatus] = useState('idle');
+  const [liveBenchmarkResult, setLiveBenchmarkResult] = useState(null);
+  const [liveBenchmarkError, setLiveBenchmarkError] = useState('');
 
   const recognitionRef = useRef(null);
   const liveVoiceRef = useRef(null);
@@ -283,6 +286,52 @@ export default function App() {
     }
   }
 
+  async function startGeminiLiveBenchmark() {
+    if (loading || listening || liveBenchmarkStatus === 'connecting' || liveBenchmarkStatus === 'listening' || liveBenchmarkStatus === 'processing') return;
+    setLiveBenchmarkError('');
+    setLiveBenchmarkResult(null);
+    setLiveBenchmarkStatus('connecting');
+    stopSpeaking();
+
+    const live = new GeminiLiveMicrophone({
+      onStatus: (status) => {
+        if (status === 'listening') setLiveBenchmarkStatus('listening');
+        else if (status === 'error') setLiveBenchmarkStatus('error');
+      },
+      onTranscript: (transcript, liveMetrics) => {
+        const clean = String(transcript || '').trim();
+        live.stop();
+        liveVoiceRef.current = null;
+        if (!clean) {
+          setLiveBenchmarkStatus('error');
+          setLiveBenchmarkError('Gemini Live ended without a transcript. Try again.');
+          return;
+        }
+        setLiveBenchmarkStatus('processing');
+        sendMessage(clean, {
+          mode: 'gemini_live',
+          runId: `gemini-live-${Date.now()}`,
+          expectedText: voiceBenchmarkExpected,
+          liveMetrics,
+          transcriptAt: performance.now(),
+        });
+      },
+      onError: (message) => {
+        setLiveBenchmarkStatus('error');
+        setLiveBenchmarkError(message);
+      },
+    });
+    liveVoiceRef.current = live;
+    try {
+      await live.start();
+    } catch (error) {
+      live.stop();
+      liveVoiceRef.current = null;
+      setLiveBenchmarkStatus('error');
+      setLiveBenchmarkError(error.message || 'Could not start Gemini Live benchmark.');
+    }
+  }
+
   function exportVoiceBenchmark() {
     if (!voiceBenchmarkResult) return;
     const blob = new Blob([JSON.stringify(voiceBenchmarkResult, null, 2)], { type: 'application/json' });
@@ -290,6 +339,17 @@ export default function App() {
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = `plantpulse-voice-benchmark-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportLiveBenchmark() {
+    if (!liveBenchmarkResult) return;
+    const blob = new Blob([JSON.stringify(liveBenchmarkResult, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `plantpulse-gemini-live-benchmark-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
   }
@@ -358,7 +418,29 @@ export default function App() {
         },
       ]);
 
-      if (voiceRun) {
+      if (voiceRun?.mode === 'gemini_live') {
+        setLiveBenchmarkResult({
+          runId: voiceRun.runId,
+          timestamp: new Date().toISOString(),
+          recognizer: 'Gemini Live streaming transcription',
+          language: speechLang,
+          expectedText: voiceRun.expectedText,
+          recognizedText: trimmed,
+          wordErrorRate: calculateWordErrorRate(voiceRun.expectedText, trimmed),
+          ...voiceRun.liveMetrics,
+          transcriptToAgentResponseMs: Math.round(responseReceivedAt - voiceRun.transcriptAt),
+          agentRequestMs: Math.round(responseReceivedAt - requestStartedAt),
+          backendReportedMs: data.serverMs ?? null,
+          firstAudioAfterAgentResponseMs: null,
+          measurementNotes: {
+            transcriptLatency: 'Measured from Gemini Live final transcript callback to browser receipt of the PlantPulse agent response.',
+            audioLevel: 'Relative microphone PCM level in dBFS; not calibrated dBA.',
+            firstAudio: 'Browser speechSynthesis onstart event; not acoustic loopback.',
+            scope: 'Client-side prototype timing; requires repeated controlled runs and real factory-noise recordings before performance claims.',
+          },
+        });
+        setLiveBenchmarkStatus('response_ready');
+      } else if (voiceRun) {
         const recognitionToResponseMs = Math.round(responseReceivedAt - voiceRun.recognitionEndedAt);
         const result = {
           runId: voiceRun.runId,
@@ -390,23 +472,36 @@ export default function App() {
 
       speakText(data.reply, voiceRun ? {
         onStart: (audioStartedAt) => {
-          setVoiceBenchmarkResult((previous) => previous?.runId === voiceRun.runId
-            ? {
-                ...previous,
-                firstAudioAfterRecognitionMs: Math.round(audioStartedAt - voiceRun.recognitionEndedAt),
-                firstAudioAfterAgentResponseMs: Math.round(audioStartedAt - responseReceivedAt),
-              }
-            : previous);
-          if (voiceRun.expectedText) setVoiceBenchmarkStatus('complete');
+          if (voiceRun.mode === 'gemini_live') {
+            setLiveBenchmarkResult((previous) => previous?.runId === voiceRun.runId
+              ? { ...previous, firstAudioAfterAgentResponseMs: Math.round(audioStartedAt - responseReceivedAt) }
+              : previous);
+            setLiveBenchmarkStatus('complete');
+          } else {
+            setVoiceBenchmarkResult((previous) => previous?.runId === voiceRun.runId
+              ? {
+                  ...previous,
+                  firstAudioAfterRecognitionMs: Math.round(audioStartedAt - voiceRun.recognitionEndedAt),
+                  firstAudioAfterAgentResponseMs: Math.round(audioStartedAt - responseReceivedAt),
+                }
+              : previous);
+            if (voiceRun.expectedText) setVoiceBenchmarkStatus('complete');
+          }
         },
         onError: (error) => {
-          if (voiceRun.expectedText) {
+          if (voiceRun.mode === 'gemini_live') {
+            setLiveBenchmarkStatus('response_ready');
+            setLiveBenchmarkError(`Agent response received, but browser speech playback failed: ${error}`);
+          } else if (voiceRun.expectedText) {
             setVoiceBenchmarkStatus('response_ready');
             setVoiceBenchmarkError(`Agent response received, but browser speech playback failed: ${error}`);
           }
         },
         onUnavailable: () => {
-          if (voiceRun.expectedText) {
+          if (voiceRun.mode === 'gemini_live') {
+            setLiveBenchmarkStatus('response_ready');
+            setLiveBenchmarkError('Agent response received. Turn on Voice On to measure first spoken response.');
+          } else if (voiceRun.expectedText) {
             setVoiceBenchmarkStatus('response_ready');
             setVoiceBenchmarkError('Agent response received. Turn on Voice On to measure first spoken response.');
           }
@@ -414,6 +509,10 @@ export default function App() {
       } : {});
       await refreshState();
     } catch (err) {
+      if (voiceRun?.mode === 'gemini_live') {
+        setLiveBenchmarkStatus('error');
+        setLiveBenchmarkError('Could not send the Gemini Live transcript to the PlantPulse agent.');
+      }
       setMessages((prev) => [...prev, { role: 'safety', text: 'Connection error reaching PlantPulse API.' }]);
     } finally {
       setLoading(false);
@@ -1267,6 +1366,98 @@ export default function App() {
 
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12, lineHeight: 1.6 }}>
                 This is a browser SpeechRecognition baseline plus the existing Gemini request/response agent. dBFS is a relative input level, not calibrated factory noise in dBA. First-audio timing uses the browser speechSynthesis event, not an acoustic loopback. It does not yet prove sub-second performance under real plant noise or represent Gemini Live streaming.
+              </div>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Gemini Live Streaming Benchmark</h2>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                    Measures the actual Gemini Live microphone-to-transcript path and the subsequent PlantPulse agent response.
+                  </div>
+                </div>
+                <span className={`pill ${liveBenchmarkStatus === 'complete' ? 'live' : 'warn'}`}>
+                  {liveBenchmarkStatus === 'idle' ? 'Not run' : liveBenchmarkStatus.replace('_', ' ')}
+                </span>
+              </div>
+
+              <div className="context-card" style={{ marginBottom: 14 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    className="btn primary"
+                    disabled={loading || listening || ['connecting', 'listening', 'processing'].includes(liveBenchmarkStatus)}
+                    onClick={startGeminiLiveBenchmark}
+                  >
+                    <Mic size={15} />
+                    {liveBenchmarkStatus === 'connecting' ? 'Connecting Gemini Live…' : liveBenchmarkStatus === 'listening' ? 'Listening…' : 'Start Gemini Live benchmark'}
+                  </button>
+                  {liveBenchmarkResult && (
+                    <button className="btn" onClick={exportLiveBenchmark}>Export Live benchmark JSON</button>
+                  )}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10, lineHeight: 1.6 }}>
+                  After the status changes to Listening, remain silent for the first 1.5 seconds, then speak the reference transcript above. The initial microphone level is only a relative dBFS sample; use recorded plant-noise scenarios and repeat runs for a valid acoustic evaluation. PlantPulse does not save raw audio.
+                </div>
+              </div>
+
+              {liveBenchmarkError && (
+                <div className="context-card" style={{ borderColor: '#d97706', color: '#fbbf24', marginBottom: 14 }}>
+                  {liveBenchmarkError}
+                </div>
+              )}
+
+              {liveBenchmarkResult && (
+                <>
+                  <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+                    <div className="context-card">
+                      <div className="context-label">Gemini Live first transcript</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{liveBenchmarkResult.firstTranscriptAfterMicMs ?? '—'} ms</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Microphone start → first transcription text</div>
+                    </div>
+                    <div className="context-card">
+                      <div className="context-label">Final transcript</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{liveBenchmarkResult.finalTranscriptAfterMicMs ?? '—'} ms</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Microphone start → final transcript callback</div>
+                    </div>
+                    <div className="context-card">
+                      <div className="context-label">Transcript → agent response</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{liveBenchmarkResult.transcriptToAgentResponseMs ?? '—'} ms</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Browser receives PlantPulse response</div>
+                    </div>
+                    <div className="context-card">
+                      <div className="context-label">Transcript WER</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{liveBenchmarkResult.wordErrorRate?.wordErrorRatePct ?? '—'}%</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Compared with reference transcript</div>
+                    </div>
+                    <div className="context-card">
+                      <div className="context-label">Initial mic level</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{liveBenchmarkResult.initialAudioLevel?.meanDbfs ?? '—'} dBFS</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>First 1.5 seconds; not calibrated dBA</div>
+                    </div>
+                    <div className="context-card">
+                      <div className="context-label">First spoken response</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{liveBenchmarkResult.firstAudioAfterAgentResponseMs === null ? '—' : `${liveBenchmarkResult.firstAudioAfterAgentResponseMs} ms`}</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Browser speech playback event</div>
+                    </div>
+                  </div>
+                  <div className="context-card" style={{ marginTop: 12 }}>
+                    <div className="context-label">Recognised Gemini Live transcript</div>
+                    <div style={{ fontSize: 14, lineHeight: 1.6 }}>{liveBenchmarkResult.recognizedText}</div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
+                      <span>Token: {liveBenchmarkResult.tokenProvisionMs ?? '—'} ms</span>
+                      <span>WebSocket setup: {liveBenchmarkResult.websocketSetupMs ?? '—'} ms</span>
+                      <span>Mic startup: {liveBenchmarkResult.microphoneStartupMs ?? '—'} ms</span>
+                      <span>First audio frame: {liveBenchmarkResult.firstAudioFrameAfterMicMs ?? '—'} ms</span>
+                      <span>Agent API: {liveBenchmarkResult.agentRequestMs ?? '—'} ms</span>
+                      <span>Backend: {liveBenchmarkResult.backendReportedMs ?? '—'} ms</span>
+                      <span>Stream level: {liveBenchmarkResult.audioInputLevel?.meanDbfs ?? '—'} dBFS</span>
+                    </div>
+                  </div>
+                </>
+              )}
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12, lineHeight: 1.6 }}>
+                These are client-side prototype measurements, not a benchmark result by themselves. Browser timing includes network and service variability. First-audio timing is a speechSynthesis start event, not acoustic loopback. No sub-second or factory-noise performance claim is made until repeated runs against controlled Hindi/Hinglish recordings and real plant-noise samples are collected.
               </div>
             </div>
 

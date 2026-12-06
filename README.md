@@ -11,11 +11,11 @@
 3. **Work Orders** — Maintenance work orders with priority, assigned team, SOP reference, and transaction IDs.
 4. **Shift Handover** — Shift handover records and open incidents.
 5. **Agent Activity** — Audit trail for retrievals, safety guardrails, writes, and CMMS sync attempts.
-6. **Validation & CMMS** — SOP retrieval evaluation (top-1, Recall@3, MRR), local retrieval latency, handover-record field integrity, and manual CMMS webhook sync tests.
+6. **Validation & CMMS** — SOP retrieval evaluation (top-1, Recall@3, MRR), handover coverage, browser voice baseline, Gemini Live stage timings, and manual CMMS webhook sync tests.
 
 ## Important benchmark boundaries
 
-The built-in validation suite uses a small, deterministic text dataset. Its latency measurement covers local machine lookup and SOP retrieval only. It does **not** measure microphone capture, speech-to-text, Gemini inference, network time, or speech playback. The Hinglish ASR-style case is a typed transcript, not real audio under factory noise.
+The built-in validation suite uses a small, deterministic text dataset. Its retrieval latency measurement covers local machine lookup and SOP retrieval only. The Evidence Lab also offers a browser SpeechRecognition baseline and a Gemini Live microphone benchmark. Gemini Live timings are client-side stage measurements (ephemeral-token provisioning, WebSocket setup, microphone startup, first/final transcript, and agent response); microphone levels are relative dBFS, not calibrated dBA. These tools do **not** establish sub-second performance or robustness under real factory noise. Collect repeated runs with controlled Hindi/Hinglish recordings and representative plant-noise samples before making performance claims. Raw microphone audio is not persisted by PlantPulse.
 
 Handover validation currently checks required fields on stored handover records. It does not yet prove that every open incident, work order, and safety concern is represented in each handover. Do not present these prototype metrics as independently validated factory performance.
 
