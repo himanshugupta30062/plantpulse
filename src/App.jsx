@@ -173,6 +173,7 @@ export default function App() {
     const run = {
       expectedText,
       ambientNoise,
+      fieldTest: getVoiceTestMetadata(),
       recognitionStartedAt: performance.now(),
       transcript: '',
       transcriptReadyAt: null,
@@ -227,6 +228,7 @@ export default function App() {
         runId: `voice-${Math.round(run.recognitionStartedAt)}`,
         expectedText,
         ambientNoise,
+        fieldTest: run.fieldTest,
         speechLevels,
         recognitionStartedAt: run.recognitionStartedAt,
         transcriptReadyAt: run.transcriptReadyAt,
@@ -300,6 +302,7 @@ export default function App() {
     setLiveBenchmarkResult(null);
     setLiveBenchmarkStatus('connecting');
     stopSpeaking();
+    const fieldTest = getVoiceTestMetadata();
 
     const live = new GeminiLiveMicrophone({
       onStatus: (status) => {
@@ -320,6 +323,7 @@ export default function App() {
           mode: 'gemini_live',
           runId: `gemini-live-${Date.now()}`,
           expectedText: voiceBenchmarkExpected,
+          fieldTest,
           liveMetrics,
           transcriptAt: performance.now(),
         });
@@ -445,7 +449,7 @@ export default function App() {
         setLiveBenchmarkResult({
           runId: voiceRun.runId,
           timestamp: new Date().toISOString(),
-          fieldTest: getVoiceTestMetadata(),
+          fieldTest: voiceRun.fieldTest,
           recognizer: 'Gemini Live streaming transcription',
           language: speechLang,
           expectedText: voiceRun.expectedText,
