@@ -13,12 +13,21 @@ export const toolExecutors = {
       const id = `M-${String(num).padStart(2, '0')}`;
       matches = db.machines.filter((m) => m.id === id);
     } else {
-      matches = db.machines.filter(
-        (m) =>
+      const aliases = {
+        'M-01': ['hydraulic', 'press', 'stamping'],
+        'M-02': ['conveyor', 'belt', 'packaging'],
+        'M-03': ['cnc', 'milling', 'spindle'],
+        'M-04': ['compressor', 'rotary', 'utilities'],
+        'M-05': ['pump', 'cooling', 'tower'],
+      };
+      matches = db.machines.filter((m) => {
+        const direct =
           m.name.toLowerCase().includes(q) ||
           m.fullName.toLowerCase().includes(q) ||
-          m.id.toLowerCase().includes(q)
-      );
+          m.id.toLowerCase().includes(q);
+        const aliasHit = (aliases[m.id] || []).some((kw) => q.includes(kw));
+        return direct || aliasHit;
+      });
     }
     appendAudit(db, {
       type: 'tool',

@@ -505,6 +505,26 @@ export default function App() {
               </div>
 
               <div className="context-card">
+                <div className="context-label">Plant Machines (Click to Select)</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                  {plantState?.machines?.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className="chip"
+                      style={{
+                        borderColor: m.id === activeMachineId ? '#3b82f6' : undefined,
+                        background: m.id === activeMachineId ? '#1d4ed8' : undefined,
+                        color: m.id === activeMachineId ? '#fff' : undefined,
+                        fontSize: 11,
+                        padding: '4px 8px',
+                      }}
+                      onClick={() => setActiveMachineId(m.id)}
+                    >
+                      <strong>{m.id}</strong> {m.fullName}
+                    </button>
+                  ))}
+                </div>
                 <div className="context-label">Active Machine</div>
                 <div style={{ fontSize: 17, fontWeight: 700 }}>{activeMachine?.name} — {activeMachine?.fullName}</div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{activeMachine?.line} • {activeMachine?.team}</div>
