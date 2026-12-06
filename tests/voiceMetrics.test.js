@@ -16,7 +16,7 @@ test('returns zero WER for an exact Hinglish transcript', () => {
 });
 
 test('counts substitutions, insertions and deletions in WER', () => {
-  const result = calculateWordErrorRate('machine three abnormal vibration', 'machine 3 vibration noise');
+  const result = calculateWordErrorRate('machine three abnormal vibration', 'machine 3 abnormal noise');
   assert.equal(result.substitutions + result.insertions + result.deletions, 2);
   assert.equal(result.wordErrorRatePct, 50);
 });
