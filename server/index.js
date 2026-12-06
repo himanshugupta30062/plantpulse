@@ -5,7 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { readDb, writeDb, resetDb, appendAudit } from './db.js';
 import { SOP_DOCUMENTS, retrieveSops } from './rag.js';
-import { handleAgentTurn, executePendingAction } from './agent.js';
+import { handleAgentTurn, executePendingAction, consumePendingConfirmation } from './agent.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -40,14 +40,13 @@ app.get('/api/sops', (req, res) => {
 
 app.post('/api/agent/turn', async (req, res) => {
   try {
-    const { message, sessionContext, apiKey } = req.body || {};
+    const { message, sessionContext } = req.body || {};
     if (!message || !String(message).trim()) {
       return res.status(400).json({ error: 'Message is required' });
     }
     const result = await handleAgentTurn({
       message: String(message),
       sessionContext: sessionContext || {},
-      apiKeyOverride: apiKey || null,
     });
     res.json(result);
   } catch (err) {
@@ -57,9 +56,10 @@ app.post('/api/agent/turn', async (req, res) => {
 });
 
 app.post('/api/agent/confirm', (req, res) => {
-  const { pendingAction, approved } = req.body || {};
+  const { confirmationId, approved } = req.body || {};
+  const pendingAction = consumePendingConfirmation(confirmationId);
   if (!pendingAction) {
-    return res.status(400).json({ error: 'No pendingAction provided' });
+    return res.status(409).json({ error: 'Confirmation expired or already used. Please submit the fault again.' });
   }
   if (!approved) {
     const db = readDb();
@@ -95,6 +95,9 @@ app.patch('/api/work-orders/:id', (req, res) => {
 });
 
 app.post('/api/reset', (req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'Demo reset is disabled in production.' });
+  }
   const fresh = resetDb();
   res.json({ ...fresh, sops: SOP_DOCUMENTS });
 });
