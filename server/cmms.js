@@ -9,7 +9,7 @@ const runtimeCmmsConfig = {
 export function getCmmsConfig() {
   const external = Boolean(runtimeCmmsConfig.url);
   const sandbox = !external && runtimeCmmsConfig.mode !== 'disabled';
-  let displayUrl = sandbox ? '/api/cmms/sandbox' : '/api/cmms/work-orders';
+  let displayUrl = sandbox ? '/api/cmms/sync/:workOrderId' : '/api/cmms/work-orders';
   if (external) {
     try {
       const parsed = new URL(runtimeCmmsConfig.url);
