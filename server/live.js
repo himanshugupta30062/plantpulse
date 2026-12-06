@@ -1,4 +1,4 @@
-const DEFAULT_LIVE_MODEL = 'gemini-3.1-flash-live-preview';
+const DEFAULT_LIVE_MODEL = 'gemini-3.5-transcribe-live';
 const LIVE_API_VERSION = 'v1beta';
 
 export function buildLiveTokenRequest({ model = DEFAULT_LIVE_MODEL, now = Date.now() } = {}) {
@@ -14,22 +14,8 @@ export function buildLiveTokenRequest({ model = DEFAULT_LIVE_MODEL, now = Date.n
     liveConnectConstraints: {
       model: safeModel.startsWith('models/') ? safeModel : `models/${safeModel}`,
       config: {
-        responseModalities: ['AUDIO'],
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        sessionResumption: {},
-        systemInstruction: {
-          parts: [{
-            text: [
-              'You are PlantPulse, a voice interface for factory maintenance operators.',
-              'Understand Hindi, Hinglish and English. Speak concise Hindi/Hinglish responses.',
-              'Ask for both machine number or machine name and the fault if either is missing.',
-              'Do not invent machine status, sensor readings, maintenance history or SOP instructions.',
-              'Do not claim to create or execute a work order. The PlantPulse operations agent handles all actions separately and requires explicit confirmation.',
-              'For immediate danger, tell the operator to follow site emergency procedures and contact the responsible supervisor. Never instruct bypassing guards, interlocks or lockout/tagout.'
-            ].join(' ')
-          }]
-        }
+        responseModalities: ['TEXT'],
+        inputAudioTranscription: {}
       }
     }
   };

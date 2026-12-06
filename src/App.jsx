@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { calculateWordErrorRate, summarizeAudioLevels } from './voiceMetrics.js';
+import { GeminiLiveMicrophone } from './liveAudio.js';
 import {
   Mic,
   MicOff,
@@ -48,6 +49,7 @@ export default function App() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [listening, setListening] = useState(false);
+  const [liveVoiceStatus, setLiveVoiceStatus] = useState('idle');
   const [voiceOutput, setVoiceOutput] = useState(true);
   const [latencyMs, setLatencyMs] = useState(null);
   const [latencyBreakdown, setLatencyBreakdown] = useState(null);
@@ -69,6 +71,7 @@ export default function App() {
   const [voiceBenchmarkError, setVoiceBenchmarkError] = useState('');
 
   const recognitionRef = useRef(null);
+  const liveVoiceRef = useRef(null);
   const voiceMeterRef = useRef(null);
   const chatEndRef = useRef(null);
 
@@ -93,6 +96,8 @@ export default function App() {
 
   useEffect(() => () => {
     if (recognitionRef.current) recognitionRef.current.abort();
+    liveVoiceRef.current?.stop();
+    liveVoiceRef.current = null;
     stopVoiceMeter();
   }, []);
 
@@ -442,7 +447,67 @@ export default function App() {
     }
   }
 
+  async function toggleLiveVoice() {
+    if (liveVoiceRef.current) {
+      liveVoiceRef.current.stop();
+      liveVoiceRef.current = null;
+      setListening(false);
+      setLiveVoiceStatus('idle');
+      return;
+    }
+
+    if (loading) return;
+    if (recognitionRef.current) {
+      recognitionRef.current.abort();
+      recognitionRef.current = null;
+    }
+    setListening(false);
+    stopSpeaking();
+    setLiveVoiceStatus('connecting');
+
+    const live = new GeminiLiveMicrophone({
+      onStatus: (status) => {
+        setLiveVoiceStatus(status);
+        setListening(status === 'listening');
+      },
+      onTranscript: (transcript) => {
+        const clean = String(transcript || '').trim();
+        if (clean) {
+          setListening(false);
+          sendMessage(clean);
+        }
+      },
+      onError: (message) => {
+        setLiveVoiceStatus('error');
+        setMessages((previous) => [...previous, {
+          role: 'safety',
+          text: `Gemini Live voice unavailable: ${message}. Use the standard MIC button as a fallback.`,
+        }]);
+      },
+    });
+    liveVoiceRef.current = live;
+    try {
+      await live.start();
+    } catch (error) {
+      live.stop();
+      liveVoiceRef.current = null;
+      setListening(false);
+      setLiveVoiceStatus('error');
+      setMessages((previous) => [...previous, {
+        role: 'safety',
+        text: `Could not start Gemini Live: ${error.message || 'Unknown connection error'}. Use the standard MIC button as a fallback.`,
+      }]);
+    }
+  }
+
   function toggleMic() {
+    if (liveVoiceRef.current) {
+      liveVoiceRef.current.stop();
+      liveVoiceRef.current = null;
+      setListening(false);
+      setLiveVoiceStatus('idle');
+      return;
+    }
     if (listening && recognitionRef.current) {
       recognitionRef.current.stop();
       setListening(false);
@@ -670,15 +735,33 @@ export default function App() {
                       <div key={i} className="wave-bar" style={{ height: listening ? `${h + (i % 2) * 8}px` : '8px', opacity: listening ? 1 : 0.45 }} />
                     ))}
                   </div>
-                  <button className={`mic-btn ${listening ? 'listening' : ''}`} onClick={toggleMic}>
-                    {listening ? <MicOff size={20} /> : <Mic size={20} />}
-                    <span>{listening ? 'STOP' : 'MIC'}</span>
+                  <button className={`mic-btn ${listening && liveVoiceStatus === 'idle' ? 'listening' : ''}`} onClick={toggleMic}>
+                    {listening && liveVoiceStatus === 'idle' ? <MicOff size={20} /> : <Mic size={20} />}
+                    <span>{listening && liveVoiceStatus === 'idle' ? 'STOP' : 'MIC'}</span>
+                  </button>
+                  <button
+                    className={`btn ${liveVoiceStatus === 'listening' ? 'success' : 'primary'}`}
+                    onClick={toggleLiveVoice}
+                    disabled={loading || liveVoiceStatus === 'connecting'}
+                    title="Stream microphone audio to Gemini Live; PlantPulse still handles SOPs and confirmations"
+                  >
+                    {liveVoiceStatus === 'listening' ? <MicOff size={15} /> : <Activity size={15} />}
+                    {liveVoiceStatus === 'connecting' ? 'Connecting…' : liveVoiceStatus === 'listening' ? 'Stop Live' : 'Gemini Live'}
                   </button>
                   <div className="waveform">
                     {[16, 28, 18, 24, 14].map((h, i) => (
                       <div key={i} className="wave-bar" style={{ height: listening ? `${h + (i % 2) * 8}px` : '8px', opacity: listening ? 1 : 0.45 }} />
                     ))}
                   </div>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', marginBottom: 10 }}>
+                  {liveVoiceStatus === 'listening'
+                    ? 'Gemini Live streaming microphone audio · Hindi / Hinglish / English'
+                    : liveVoiceStatus === 'connecting'
+                      ? 'Opening a secure, short-lived Gemini Live session…'
+                      : liveVoiceStatus === 'error'
+                        ? 'Live voice unavailable · standard browser MIC remains available'
+                        : 'Gemini Live streams speech input; PlantPulse retains SOP retrieval and work-order approval.'}
                 </div>
 
                 <form

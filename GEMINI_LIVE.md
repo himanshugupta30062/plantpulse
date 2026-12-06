@@ -1,27 +1,23 @@
-# Gemini Live streaming voice — secure token provisioning
+# Gemini Live microphone streaming
 
-## Scope of this increment
+PlantPulse uses the dedicated `gemini-3.5-transcribe-live` model as a streaming speech-to-text transport. The browser streams mono signed 16-bit PCM at 16 kHz over a WebSocket using a short-lived ephemeral token minted by `POST /api/live/token`.
 
-This change adds a server-side endpoint that provisions a short-lived Gemini Live API token. It does not yet replace the current browser SpeechRecognition microphone path or route Live voice intents into PlantPulse's maintenance-agent action workflow.
+The Live session returns text transcription only (VERBATIM mode with server-side voice activity detection). Its completed transcript is forwarded to the existing `POST /api/agent/turn` workflow, which remains responsible for machine resolution, SOP retrieval, safety checks, work-order preparation, and the explicit `POST /api/agent/confirm` approval gate. The transcription model does not create work orders or provide operational advice.
 
-## Endpoint
+## Browser flow
 
-`POST /api/live/token`
+1. Request a one-use token from the PlantPulse backend.
+2. Open the Gemini Live `v1beta` WebSocket with that ephemeral token.
+3. Wait for `setupComplete`, then request microphone permission.
+4. Resample browser audio to mono PCM 16 kHz and stream `realtimeInput.audio` frames.
+5. Read interim/final `serverContent` transcription events; dispatch the finalized transcript when the Live server marks generation complete.
+6. The existing PlantPulse browser speech synthesis reads the operations agent response.
 
-The endpoint:
-- Reads the permanent `GEMINI_API_KEY` only on the server.
-- Requests an ephemeral token from the Gemini Developer API `v1beta/auth_tokens` endpoint.
-- Locks the token to one configured Live model, audio input/output, input/output transcription and session resumption.
-- Uses one session, a 60-second new-session window and a 15-minute overall expiry.
-- Returns only the ephemeral token name, model and expiry metadata. It never returns the permanent API key.
-- Applies an in-memory per-IP issuance limit of five tokens per ten minutes.
+Raw microphone audio is processed in memory and streamed to Gemini; PlantPulse does not persist the audio. The standard browser SpeechRecognition MIC remains available as a fallback.
 
-The current app does not yet have user authentication. The IP limit is a prototype safeguard, not a substitute for authenticated operator sessions, durable distributed rate limiting or abuse monitoring.
+## Limitations
 
-## Configuration
-
-`GEMINI_LIVE_MODEL` defaults to `gemini-3.1-flash-live-preview`. Set it in the Cloud Run service environment if the model is not enabled for the API key/project. The existing `GEMINI_API_KEY` Secret Manager binding is reused; no new secret is required.
-
-## Next implementation
-
-The frontend will use the ephemeral token to open a constrained Live WebSocket session, stream microphone PCM audio, play returned audio and collect transcription/latency events. The existing `/api/agent/turn` workflow remains authoritative for SOP retrieval, work-order preparation and explicit action confirmation. Live audio itself must not bypass that action gate.
+- This is a browser prototype using ScriptProcessorNode; production should migrate to AudioWorklet.
+- No real factory-noise or sub-second benchmark is claimed until field measurements are collected.
+- The current application has no operator authentication. The token endpoint's in-memory IP limiter is only a prototype safeguard.
+- Live sessions are short-lived; stop and reconnect to obtain a fresh one-use token.

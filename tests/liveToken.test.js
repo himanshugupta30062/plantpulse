@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLiveTokenRequest, createEphemeralLiveToken } from '../server/live.js';
 
-test('locks the ephemeral token to one audio-only PlantPulse Live model', () => {
-  const request = buildLiveTokenRequest({ model: 'gemini-3.1-flash-live-preview', now: 0 });
+test('locks the ephemeral token to the PlantPulse streaming transcription model', () => {
+  const request = buildLiveTokenRequest({ model: 'gemini-3.5-transcribe-live', now: 0 });
   assert.equal(request.uses, 1);
-  assert.equal(request.liveConnectConstraints.model, 'models/gemini-3.1-flash-live-preview');
-  assert.deepEqual(request.liveConnectConstraints.config.responseModalities, ['AUDIO']);
+  assert.equal(request.liveConnectConstraints.model, 'models/gemini-3.5-transcribe-live');
+  assert.deepEqual(request.liveConnectConstraints.config.responseModalities, ['TEXT']);
   assert.ok(request.liveConnectConstraints.config.inputAudioTranscription);
-  assert.ok(request.liveConnectConstraints.config.outputAudioTranscription);
-  assert.ok(request.liveConnectConstraints.config.sessionResumption);
-  assert.match(request.liveConnectConstraints.config.systemInstruction.parts[0].text, /explicit confirmation/);
+  assert.equal(request.liveConnectConstraints.config.outputAudioTranscription, undefined);
+  assert.equal(request.liveConnectConstraints.config.sessionResumption, undefined);
+  assert.deepEqual(request.liveConnectConstraints.config.inputAudioTranscription, {});
   assert.equal(request.expireTime, '1970-01-01T00:15:00.000Z');
   assert.equal(request.newSessionExpireTime, '1970-01-01T00:01:00.000Z');
 });
@@ -31,7 +31,7 @@ test('requests a short-lived token and never returns the permanent API key', asy
   let requestOptions;
   const result = await createEphemeralLiveToken({
     apiKey: 'server-secret-test-key',
-    model: 'gemini-3.1-flash-live-preview',
+    model: 'gemini-3.5-transcribe-live',
     now: 0,
     fetchImpl: async (url, options) => {
       requestUrl = url;
@@ -45,7 +45,7 @@ test('requests a short-lived token and never returns the permanent API key', asy
   assert.equal(JSON.parse(requestOptions.body).uses, 1);
   assert.deepEqual(result, {
     token: 'auth_tokens/short-lived-test-token',
-    model: 'gemini-3.1-flash-live-preview',
+    model: 'gemini-3.5-transcribe-live',
     expiresAt: '1970-01-01T00:15:00.000Z',
     newSessionExpiresAt: '1970-01-01T00:01:00.000Z',
     apiVersion: 'v1beta',
