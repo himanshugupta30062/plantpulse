@@ -2,6 +2,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
 import { toolExecutors } from './tools.js';
 import { syncWorkOrderToCmms } from './cmms.js';
+import { retrieveSopsVector } from './rag.js';
 
 const SAFETY_KEYWORDS = [
   'bypass',
@@ -356,24 +357,41 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
     ];
 
     const systemInstruction = `You are PlantPulse, a voice-powered Industrial Knowledge & Shift Operations Agent for factory workers.
-- Operators speak in Hindi, Hinglish, or English. Understand Hinglish naturally and reply concisely in clear, natural English (or brief Hinglish if helpful) suitable for voice playback.
-- ALWAYS ground answers using search_machine, search_history, retrieve_sop, and check_status. Cite exact SOP IDs and Incident IDs.
-- NEVER invent procedures. If you don't know a machine ID, ask a clarifying question.
+- Operators speak in Hindi, Hinglish, or English. Understand Hinglish naturally and reply concisely (2-3 sentences) in clear English suitable for voice playback.
+- ALWAYS call search_machine, search_history, and retrieve_sop (or check_status for pending issues/handover queries) BEFORE answering.
+- Cite exact SOP IDs (e.g. SOP-COMP-04 §4.2) and Incident IDs (e.g. INC-2041) in your reply.
+- NEVER invent procedures. If a machine number is not found (e.g. Machine 99), ask a clarifying question.
 - NEVER bypass Lockout/Tagout (LOTO) or tell workers to touch live equipment.
-- IMPORTANT: Do NOT create work orders directly without asking the operator for spoken confirmation first.`;
+- IMPORTANT: When a fault is reported, ask for spoken confirmation before creating a work order.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [{ role: 'user', parts: [{ text: message }] }],
-      config: { systemInstruction, tools },
-    });
+    const contents = [
+      ...(Array.isArray(sessionContext.history) ? sessionContext.history.slice(-6) : []),
+      { role: 'user', parts: [{ text: message }] },
+    ];
 
-    const toolCalls = response.functionCalls || [];
     let gatheredSources = [];
-    let resolvedMachineId = null;
+    let resolvedMachineId = sessionContext.machineId || null;
+    let finalReply = '';
 
-    if (toolCalls.length > 0) {
+    // Multi-step tool-calling loop (up to 3 rounds) so Gemini can chain search_machine -> search_history + retrieve_sop
+    for (let round = 0; round < 3; round++) {
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents,
+        config: { systemInstruction, tools },
+      });
+
+      const candidateParts = response.candidates?.[0]?.content?.parts || [];
+      const toolCalls = response.functionCalls || [];
+
+      if (toolCalls.length === 0) {
+        finalReply = response.text || finalReply;
+        break;
+      }
+
+      contents.push({ role: 'model', parts: candidateParts });
       const toolResults = [];
+
       for (const call of toolCalls) {
         const fn = toolExecutors[call.name];
         const result = fn ? fn(call.args || {}) : { error: 'Unknown tool' };
@@ -392,44 +410,42 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
         });
       }
 
-      const followUp = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: [
-          { role: 'user', parts: [{ text: message }] },
-          { role: 'model', parts: response.candidates[0].content.parts },
-          { role: 'user', parts: toolResults },
-        ],
-        config: { systemInstruction },
-      });
-
-      const db = readDb();
-      const machine = db.machines.find((m) => m.id === resolvedMachineId);
-      const pendingAction =
-        machine && !message.toLowerCase().includes('pending') && !message.toLowerCase().includes('status')
-          ? {
-              machineId: machine.id,
-              machineName: machine.name,
-              symptom: message.trim(),
-              sopRef: gatheredSources[0] ? `${gatheredSources[0].id} ${gatheredSources[0].section}` : 'SOP-COMP-04',
-              priority: 'high',
-            }
-          : null;
-
-      return {
-        mode: 'gemini-2.5-flash',
-        reply: followUp.text || 'Retrieved machine records and SOPs. Shall I proceed with a work order?',
-        machineId: resolvedMachineId,
-        sources: gatheredSources,
-        pendingAction,
-      };
+      contents.push({ role: 'user', parts: toolResults });
     }
+
+    // Ensure semantic vector RAG sources are always attached when a machine is resolved
+    if (resolvedMachineId && !gatheredSources.some((s) => s.id.startsWith('SOP-'))) {
+      const vecSops = await retrieveSopsVector(message, resolvedMachineId, apiKey);
+      gatheredSources.unshift(...vecSops.map((s) => ({ id: s.id, title: s.title, section: s.section })));
+    }
+
+    // Deduplicate sources by id
+    const uniqueSources = Array.from(new Map(gatheredSources.map((s) => [s.id, s])).values());
+
+    const db = readDb();
+    const machine = db.machines.find((m) => m.id === resolvedMachineId);
+    const isStatusQuery =
+      message.toLowerCase().includes('pending') ||
+      message.toLowerCase().includes('status') ||
+      message.toLowerCase().includes('handover');
+
+    const pendingAction =
+      machine && !isStatusQuery
+        ? {
+            machineId: machine.id,
+            machineName: machine.name,
+            symptom: message.trim(),
+            sopRef: uniqueSources[0] ? `${uniqueSources[0].id} ${uniqueSources[0].section}` : 'SOP-COMP-04 §4.2',
+            priority: 'high',
+          }
+        : null;
 
     return {
       mode: 'gemini-2.5-flash',
-      reply: response.text || 'How can I help with the shop floor?',
+      reply: finalReply || 'Retrieved machine records and approved SOPs. Shall I create a work order?',
       machineId: resolvedMachineId,
-      sources: gatheredSources,
-      pendingAction: null,
+      sources: uniqueSources,
+      pendingAction,
     };
   } catch (err) {
     console.error('Gemini API error, falling back to demo mode:', err.message);

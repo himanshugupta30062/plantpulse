@@ -112,12 +112,25 @@ export default function App() {
     const t0 = performance.now();
 
     try {
+      const history = messages
+        .filter((m) => m.role === 'operator' || m.role === 'agent')
+        .slice(-6)
+        .map((m) => ({
+          role: m.role === 'operator' ? 'user' : 'model',
+          parts: [{ text: m.text }],
+        }));
+
       const res = await fetch('/api/agent/turn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: trimmed,
-          sessionContext: { pendingAction, sources: activeSources },
+          sessionContext: {
+            pendingAction,
+            sources: activeSources,
+            machineId: activeMachineId,
+            history,
+          },
           apiKey: apiKey || undefined,
         }),
       });
