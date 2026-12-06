@@ -20,9 +20,10 @@ function trustedSessionContext(sessionContext = {}) {
   const confirmationId = sessionContext.pendingAction?.confirmationId;
   const stored = confirmationId ? pendingConfirmations.get(confirmationId) : null;
   if (stored) pendingConfirmations.delete(confirmationId);
+  const validStored = stored && Date.now() - stored.createdAt <= 5 * 60 * 1000 ? stored : null;
   return {
     ...sessionContext,
-    pendingAction: stored ? structuredClone(stored.action) : null,
+    pendingAction: validStored ? structuredClone(validStored.action) : null,
   };
 }
 
@@ -31,6 +32,7 @@ export function consumePendingConfirmation(confirmationId) {
   const stored = pendingConfirmations.get(confirmationId);
   if (!stored) return null;
   pendingConfirmations.delete(confirmationId);
+  if (Date.now() - stored.createdAt > 5 * 60 * 1000) return null;
   return stored.action;
 }
 
