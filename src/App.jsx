@@ -77,6 +77,7 @@ export default function App() {
   const [activityFilter, setActivityFilter] = useState('all');
   const [selectedMachineId, setSelectedMachineId] = useState('M-04');
   const [evalReport, setEvalReport] = useState(null);
+  const [evalLoading, setEvalLoading] = useState(false);
   const [cmmsConfig, setCmmsConfig] = useState({ configured: false, url: '' });
   const [evalError, setEvalError] = useState('');
   const [voiceBenchmarkExpected, setVoiceBenchmarkExpected] = useState('मशीन नंबर 3 में बार-बार vibration हो रही है। संभावित कारण और recommended action बताओ।');
@@ -849,6 +850,8 @@ export default function App() {
   }
 
   async function runValidation() {
+    if (evalLoading) return;
+    setEvalLoading(true);
     setEvalError('');
     try {
       const res = await apiFetch('/api/eval/run');
@@ -857,6 +860,8 @@ export default function App() {
       setEvalReport(data);
     } catch (error) {
       setEvalError(error.message || 'Could not run validation.');
+    } finally {
+      setEvalLoading(false);
     }
   }
 
@@ -1006,12 +1011,24 @@ export default function App() {
           return (
             <button
               key={t.id}
+              type="button"
               className={`nav-tab ${activeTab === t.id ? 'active' : ''}`}
               onClick={() => setActiveTab(t.id)}
+              aria-current={activeTab === t.id ? 'page' : undefined}
             >
-              <span className="tab-num">{t.num}</span>
-              <Icon size={15} />
-              {t.label}
+              <span className="nav-tab-topline">
+                <span className="tab-num">{t.num}</span>
+                <Icon size={16} aria-hidden="true" />
+              </span>
+              <span className="nav-tab-label">{t.label}</span>
+              <span className="nav-tab-description">{({
+                live: 'Speak or type a fault',
+                machines: 'See the demo plant',
+                workorders: 'Track maintenance tasks',
+                handover: 'Pass work to the next shift',
+                activity: 'Review recorded actions',
+                validation: 'Check AI tests and CMMS',
+              })[t.id]}</span>
             </button>
           );
         })}
@@ -1729,24 +1746,52 @@ export default function App() {
         {/* SCREEN 6: VALIDATION & CMMS */}
         {activeTab === 'validation' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div className="panel">
-              <div className="panel-header">
+            <div className="panel quality-panel">
+              <div className="quality-heading">
                 <div>
+                  <span className="quality-eyebrow">SYSTEM CHECKS</span>
                   <h2>AI quality checks</h2>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                    This page checks how reliably PlantPulse finds maintenance instructions, preserves key shift details, handles voice input and transfers approved tasks to a CMMS (Computerized Maintenance Management System). Each result applies only to the test or connection shown; prototype scores do not prove performance in a live factory.
-                  </div>
+                  <p>Check how well PlantPulse finds the right maintenance procedure, handles safety examples and carries important details into shift handovers.</p>
                 </div>
-                <div className="context-card" style={{ marginTop: 10 }}><strong>How to interpret the results</strong><p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55, marginTop: 5 }}>Procedure ranking checks whether the expected procedure appears near the top of search results. Safety checks measure whether test cases requiring caution are held back. Handover completeness checks whether required information is present; acknowledgement measures receipt, not task completion. Search time is text-retrieval time, not end-to-end voice response time.</p></div>
-                <button className="btn primary" onClick={runValidation}>
-                  <FlaskConical size={15} /> Run quality checks
+                <span className={`quality-status ${evalLoading ? 'is-running' : evalReport ? 'is-complete' : 'is-idle'}`}>
+                  {evalLoading ? 'Running checks' : evalReport ? 'Results available' : 'Not run yet'}
+                </span>
+              </div>
+
+              <div className="quality-action-row">
+                <div>
+                  <strong>Built-in test set</strong>
+                  <p>Runs 100 example questions and checks the handover records currently stored in this demo.</p>
+                </div>
+                <button
+                  className="btn primary quality-run-btn"
+                  onClick={runValidation}
+                  disabled={evalLoading}
+                  aria-busy={evalLoading}
+                >
+                  <FlaskConical size={16} />
+                  {evalLoading ? 'Running checks…' : evalReport ? 'Run checks again' : 'Run quality checks'}
                 </button>
               </div>
 
-              {evalError && <div className="context-card" style={{ borderColor: '#dc2626', color: 'var(--status-danger-text)' }}>{evalError}</div>}
+              <details className="quality-help">
+                <summary>What do these checks measure?</summary>
+                <div className="quality-help-content">
+                  <p><strong>Procedure finding:</strong> whether the expected maintenance procedure appears first or in the first three search results.</p>
+                  <p><strong>Safety examples:</strong> whether test cases that need caution are correctly held back.</p>
+                  <p><strong>Shift handovers:</strong> whether required details and open issue references are present. An acknowledgement confirms receipt, not task completion.</p>
+                  <p><strong>Search time:</strong> text retrieval only; it is not the full voice-to-response time.</p>
+                </div>
+              </details>
+
+              {evalError && <div className="context-card" role="alert" style={{ borderColor: '#dc2626', color: 'var(--status-danger-text)' }}>{evalError}</div>}
               {!evalReport ? (
-                <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-                  Select Run quality checks to test whether PlantPulse finds the right maintenance procedure and whether important shift details are recorded. Results are based on the built-in test examples.
+                <div className="quality-empty-state">
+                  <FlaskConical size={22} aria-hidden="true" />
+                  <div>
+                    <strong>{evalLoading ? 'Checking PlantPulse…' : 'No results yet'}</strong>
+                    <p>{evalLoading ? 'The built-in checks are running. Keep this page open.' : 'Run the checks to see procedure-finding results, safety-example performance and shift-handover coverage.'}</p>
+                  </div>
                 </div>
               ) : (
                 <>
