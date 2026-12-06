@@ -160,7 +160,10 @@ export function retrieveSops(query, machineId = null) {
   const scored = SOP_DOCUMENTS.map((doc) => {
     const matchedKeywords = doc.keywords.filter((keyword) => {
       const normalizedKeyword = normalizeQuery(keyword);
-      const isMachineIdentifier = /^(machine|मशीन|m)\\s*0?\\d+$/.test(normalizedKeyword);
+      const parts = normalizedKeyword.split(' ');
+      const isMachineIdentifier = parts.length === 2
+        && ['machine', 'मशीन', 'm'].includes(parts[0])
+        && Number.isInteger(Number(parts[1]));
       return !isMachineIdentifier && hasPhrase(normalizedQuery, keyword);
     });
     let score = matchedKeywords.reduce((total, keyword) => {
