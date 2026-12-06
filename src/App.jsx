@@ -1525,7 +1525,7 @@ export default function App() {
                 <div>
                   <h2>AI Activity Log</h2>
                   <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
-                    A plain-language history of what PlantPulse checked, warned about and changed. This helps you understand how the assistant reached an outcome.
+                    A plain-language history of the important actions PlantPulse recorded: what it checked, what it warned about and what it changed. This is an activity log, not a transcript of every chat message.
                   </p>
                 </div>
                 <span className="pill">{plantState?.auditLog?.length || 0} recorded events</span>
