@@ -12,7 +12,7 @@ import {
   consumePendingConfirmation,
   getPendingConfirmation,
 } from './agent.js';
-import { getCmmsConfig, syncWorkOrderToCmms, persistCmmsSync } from './cmms.js';
+import { getCmmsConfig } from './cmms.js';
 import { runValidationSuite } from './eval.js';
 import { createEphemeralLiveToken } from './live.js';
 
