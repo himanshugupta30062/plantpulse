@@ -119,6 +119,15 @@ app.post('/api/live/token', async (req, res) => {
   const key = req.ip || req.socket.remoteAddress || 'unknown';
   const windowMs = 10 * 60 * 1000;
   const limit = 5;
+  if (liveTokenRequests.size > 1000) {
+    for (const [ip, record] of liveTokenRequests) {
+      if (now - record.startedAt >= windowMs) liveTokenRequests.delete(ip);
+    }
+    if (liveTokenRequests.size > 1000) {
+      const oldestKey = liveTokenRequests.keys().next().value;
+      liveTokenRequests.delete(oldestKey);
+    }
+  }
   const entry = liveTokenRequests.get(key);
   if (!entry || now - entry.startedAt >= windowMs) {
     liveTokenRequests.set(key, { startedAt: now, count: 0 });
