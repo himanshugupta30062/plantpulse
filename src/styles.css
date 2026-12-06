@@ -511,3 +511,39 @@ th {
 }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .kpi-strip { display: flex; gap: 16px; padding: 8px 24px; background: var(--bg-nav); border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-muted); flex-wrap: wrap; }
+
+
+/* Google sign-in gate */
+.auth-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg-page, var(--bg-dark));
+}
+.auth-card {
+  width: min(100%, 440px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 36px 30px;
+  text-align: center;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: 0 24px 80px rgba(2, 8, 23, 0.22);
+}
+.auth-card h1 { font-size: 25px; letter-spacing: -0.03em; }
+.auth-card p, .auth-card small { color: var(--text-muted); line-height: 1.55; }
+.auth-card small { font-size: 11px; }
+.google-signin-button { min-height: 44px; display: flex; justify-content: center; }
+.auth-notice, .auth-error {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.auth-notice { background: rgba(217, 119, 6, 0.12); border: 1px solid rgba(217, 119, 6, 0.35); color: var(--text); }
+.auth-error { background: rgba(220, 38, 38, 0.12); border: 1px solid rgba(220, 38, 38, 0.4); color: var(--status-danger-text, #fca5a5); }
