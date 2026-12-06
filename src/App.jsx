@@ -151,7 +151,7 @@ export default function App() {
       });
       const data = await res.json();
       setPendingAction(null);
-      if (approved && data.workOrder) {
+      if (approved && data.workOrder && !data.duplicateDetected) {
         setLastActionText(`Created ${data.workOrder.id} (${data.txnId})`);
       } else {
         setLastActionText('Action cancelled by operator');
@@ -252,9 +252,11 @@ export default function App() {
             {voiceOutput ? <Volume2 size={15} /> : <VolumeX size={15} />}
             {voiceOutput ? 'Voice On' : 'Muted'}
           </button>
-          <button className="btn" onClick={handleResetDemo}>
-            <RotateCcw size={15} /> Reset Demo
-          </button>
+          {import.meta.env.DEV && (
+            <button className="btn" onClick={handleResetDemo}>
+              <RotateCcw size={15} /> Reset Demo
+            </button>
+          )}
         </div>
       </header>
 
