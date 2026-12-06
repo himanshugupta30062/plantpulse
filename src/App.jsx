@@ -1969,7 +1969,7 @@ export default function App() {
                     A CMMS is the maintenance software a plant uses to manage equipment repairs and work orders. This section shows whether PlantPulse is set up to send work orders to that system.
                   </p>
                 </div>
-                <span className={`pill ${cmmsConfig.mode === 'sandbox' || cmmsConfig.mode === 'maintainx_rest' || cmmsConfig.mode === 'external_webhook' ? 'live' : 'warn'}`}>
+                <span className={`pill ${cmmsConfig.verification === 'verified' ? 'live' : 'warn'}`}>
                   {cmmsConfig.mode === 'sandbox'
                     ? 'Demo mode · not an external system'
                     : cmmsConfig.mode === 'maintainx_rest'
