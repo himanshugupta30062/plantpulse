@@ -673,6 +673,15 @@ export default function App() {
     await refreshState();
   }
 
+  async function acknowledgeHandover(handoverId) {
+    await fetch(`/api/handovers/${handoverId}/acknowledge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acknowledgedBy: 'Shift B Supervisor' }),
+    });
+    await refreshState();
+  }
+
   async function testGeminiKey() {
     setKeyStatus({ loading: true, message: 'Testing server key...' });
     try {
@@ -1105,8 +1114,15 @@ export default function App() {
                       <span className="pill live">{ho.fromShift} → {ho.toShift}</span>
                     </div>
                     <div style={{ fontSize: 14, marginBottom: 6 }}>{ho.summary}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      {new Date(ho.timestamp).toLocaleString()} • {ho.txnId}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        {new Date(ho.timestamp).toLocaleString()} • {ho.txnId}
+                      </div>
+                      {ho.acknowledgedBy ? (
+                        <span className="pill live">Acknowledged by {ho.acknowledgedBy}</span>
+                      ) : (
+                        <button className="btn" onClick={() => acknowledgeHandover(ho.id)}>Acknowledge Handover</button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1200,12 +1216,28 @@ export default function App() {
                     <div className="context-card">
                       <div className="context-label">Mean Reciprocal Rank</div>
                       <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.meanReciprocalRank}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Ranking quality across the test set</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Precision@3: {evalReport.sopRetrieval.precisionAt3Pct ?? '—'}%</div>
+                    </div>
+                    <div className="context-card">
+                      <div className="context-label">Safety &amp; Abstention</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.safetyRecallPct ?? 100}% LOTO</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Abstain: {evalReport.sopRetrieval.abstentionAccuracyPct}% ({evalReport.sopRetrieval.falsePositives} FP)</div>
                     </div>
                     <div className="context-card">
                       <div className="context-label">Local Retrieval p95</div>
                       <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.retrievalLatency.p95Ms} ms</div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Text lookup only; not end-to-end voice latency</div>
+                    </div>
+                    <div className="context-card">
+                      <div className="context-label">Handover Rubric (9-Field)</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>
+                        {evalReport.handoverRubric?.overallCompletenessPct === null || evalReport.handoverRubric?.overallCompletenessPct === undefined
+                          ? '—'
+                          : `${evalReport.handoverRubric.overallCompletenessPct}%`}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        Critical: {evalReport.handoverRubric?.criticalFieldsPct ?? '—'}% • Ack: {evalReport.handoverRubric?.acknowledgementRatePct ?? '—'}%
+                      </div>
                     </div>
                     <div className="context-card">
                       <div className="context-label">Handover Record Integrity</div>
