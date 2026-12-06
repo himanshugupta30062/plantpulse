@@ -15,7 +15,6 @@ import {
   VolumeX,
   KeyRound,
   FlaskConical,
-  Link2,
 } from 'lucide-react';
 
 const TABS = [
@@ -60,8 +59,9 @@ export default function App() {
   const [sopFilter, setSopFilter] = useState('');
   const [evalReport, setEvalReport] = useState(null);
   const [cmmsConfig, setCmmsConfig] = useState({ configured: false, url: '' });
-  const [cmmsUrlInput, setCmmsUrlInput] = useState('');
-  const [cmmsKeyInput, setCmmsKeyInput] = useState('');
+  const [cmmsSyncResults, setCmmsSyncResults] = useState({});
+  const [cmmsSyncLoading, setCmmsSyncLoading] = useState(null);
+  const [evalError, setEvalError] = useState('');
 
   const recognitionRef = useRef(null);
   const chatEndRef = useRef(null);
@@ -268,20 +268,32 @@ export default function App() {
   }
 
   async function runValidation() {
-    const res = await fetch('/api/eval/run');
-    const data = await res.json();
-    setEvalReport(data);
+    setEvalError('');
+    try {
+      const res = await fetch('/api/eval/run');
+      if (!res.ok) throw new Error('Validation endpoint returned an error.');
+      const data = await res.json();
+      setEvalReport(data);
+    } catch (error) {
+      setEvalError(error.message || 'Could not run validation.');
+    }
   }
 
-  async function saveCmmsEndpoint(e) {
-    e.preventDefault();
-    const res = await fetch('/api/cmms/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: cmmsUrlInput, apiKey: cmmsKeyInput }),
-    });
-    const data = await res.json();
-    setCmmsConfig(data);
+  async function syncCmmsWorkOrder(workOrderId) {
+    setCmmsSyncLoading(workOrderId);
+    try {
+      const res = await fetch(`/api/cmms/sync/${workOrderId}`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'CMMS sync failed.');
+      setCmmsSyncResults((previous) => ({ ...previous, [workOrderId]: data }));
+    } catch (error) {
+      setCmmsSyncResults((previous) => ({
+        ...previous,
+        [workOrderId]: { synced: false, message: error.message },
+      }));
+    } finally {
+      setCmmsSyncLoading(null);
+    }
   }
 
   function exportHandoverReport() {
@@ -717,101 +729,165 @@ export default function App() {
         )}
         {/* SCREEN 6: VALIDATION & CMMS */}
         {activeTab === 'validation' && (
-          <div className="live-grid">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div className="panel">
               <div className="panel-header">
-                <h2>Latency, SOP-Retrieval &amp; Handover Validation</h2>
+                <div>
+                  <h2>PlantPulse Evidence Lab</h2>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                    Reproducible text-retrieval and handover-record checks — not simulated factory performance claims.
+                  </div>
+                </div>
                 <button className="btn primary" onClick={runValidation}>
                   <FlaskConical size={15} /> Run Validation Suite
                 </button>
               </div>
 
+              {evalError && <div className="context-card" style={{ borderColor: '#dc2626', color: '#fca5a5' }}>{evalError}</div>}
               {!evalReport ? (
                 <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-                  Click <strong>Run Validation Suite</strong> to benchmark sub-second Hindi/Hinglish latency (including noisy ASR transcripts), SOP-retrieval accuracy across Machines 1–5 &amp; LOTO, and shift handover-completeness.
+                  Run the suite to measure SOP top-1 accuracy, Recall@3, MRR, local retrieval latency and the completeness of stored handover records.
                 </div>
               ) : (
-                <div>
-                  <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: 16 }}>
-                    <div className="context-card" style={{ marginBottom: 0 }}>
-                      <div className="context-label">Hindi/Hinglish Latency</div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#4ade80' }}>{evalReport.latency.p95Ms} ms (p95)</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>p50: {evalReport.latency.p50Ms} ms • Sub-second: {evalReport.latency.subSecondPass ? 'PASS' : 'FAIL'}</div>
+                <>
+                  <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', marginBottom: 16 }}>
+                    <div className="context-card">
+                      <div className="context-label">SOP Top-1 Accuracy</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.top1AccuracyPct}%</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.sopRetrieval.top1Passed}/{evalReport.sopRetrieval.total} exact top-ranked matches</div>
                     </div>
-                    <div className="context-card" style={{ marginBottom: 0 }}>
-                      <div className="context-label">SOP-Retrieval Accuracy</div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#60a5fa' }}>{evalReport.sopRetrieval.accuracyPct}%</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.sopRetrieval.passed}/{evalReport.sopRetrieval.total} test cases matched Rank #1</div>
+                    <div className="context-card">
+                      <div className="context-label">SOP Recall@3</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.recallAt3Pct}%</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.sopRetrieval.recallAt3Passed}/{evalReport.sopRetrieval.total} expected SOPs in top three</div>
                     </div>
-                    <div className="context-card" style={{ marginBottom: 0 }}>
-                      <div className="context-label">Handover Completeness</div>
-                      <div style={{ fontSize: 20, fontWeight: 800, color: '#fbbf24' }}>{evalReport.handoverCompleteness.completenessPct}%</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Audited {evalReport.handoverCompleteness.workOrdersAudited} WOs &amp; {evalReport.handoverCompleteness.handoversAudited} handovers</div>
+                    <div className="context-card">
+                      <div className="context-label">Mean Reciprocal Rank</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.meanReciprocalRank}</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Ranking quality across the test set</div>
+                    </div>
+                    <div className="context-card">
+                      <div className="context-label">Local Retrieval p95</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.retrievalLatency.p95Ms} ms</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Text lookup only; not end-to-end voice latency</div>
+                    </div>
+                    <div className="context-card">
+                      <div className="context-label">Handover Record Integrity</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>
+                        {evalReport.handoverRecordIntegrity.integrityPct === null ? '—' : `${evalReport.handoverRecordIntegrity.integrityPct}%`}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        {evalReport.handoverRecordIntegrity.completeRecords}/{evalReport.handoverRecordIntegrity.recordsAudited} complete records
+                      </div>
                     </div>
                   </div>
 
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Test Case</th>
-                        <th>Expected SOP</th>
-                        <th>Retrieved</th>
-                        <th>Latency</th>
-                        <th>Result</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {evalReport.sopRetrieval.cases.map((c, idx) => (
-                        <tr key={idx}>
-                          <td>{c.name}</td>
-                          <td style={{ fontFamily: 'monospace' }}>{c.expectedSop}</td>
-                          <td style={{ fontFamily: 'monospace' }}>{c.retrievedSop}</td>
-                          <td>{c.latencyMs} ms</td>
-                          <td><span className={`badge ${c.passed ? 'operational' : 'critical'}`}>{c.passed ? 'PASS' : 'FAIL'}</span></td>
+                  <div className="context-card" style={{ marginBottom: 14 }}>
+                    <div className="context-label">Benchmark scope &amp; limitations</div>
+                    <div style={{ fontSize: 13, lineHeight: 1.6 }}>
+                      Dataset: {evalReport.dataset.name} v{evalReport.dataset.version} ({evalReport.dataset.cases} cases). {evalReport.retrievalLatency.scope}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                      <span className="badge warning">Voice E2E: NOT MEASURED</span>
+                      <span className="badge warning">Real plant-noise robustness: NOT MEASURED</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+                      {evalReport.voiceBenchmark.reason} {evalReport.noiseRobustness.reason}
+                    </div>
+                  </div>
+
+                  <div style={{ overflowX: 'auto' }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Test case</th><th>Expected SOP</th><th>Top 3 retrieved</th><th>Retrieval</th><th>Result</th>
                         </tr>
+                      </thead>
+                      <tbody>
+                        {evalReport.sopRetrieval.cases.map((testCase, index) => (
+                          <tr key={index}>
+                            <td>{testCase.name}</td>
+                            <td style={{ fontFamily: 'monospace' }}>{testCase.expectedSop}</td>
+                            <td style={{ fontFamily: 'monospace' }}>{testCase.retrievedSops.join(', ') || 'None'}</td>
+                            <td>{testCase.retrievalMs} ms</td>
+                            <td><span className={`badge ${testCase.top1Passed ? 'operational' : testCase.recallAt3Passed ? 'warning' : 'critical'}`}>
+                              {testCase.top1Passed ? 'TOP-1' : testCase.recallAt3Passed ? `RANK ${testCase.rank}` : 'MISS'}
+                            </span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {evalReport.handoverRecordIntegrity.cases.length > 0 && (
+                    <div style={{ marginTop: 16 }}>
+                      <div className="context-label">Handover record audit</div>
+                      {evalReport.handoverRecordIntegrity.cases.map((record) => (
+                        <div key={record.id} className="context-card" style={{ marginBottom: 8 }}>
+                          <strong>{record.id} · {record.machineId || 'No machine linked'}</strong>
+                          <div style={{ fontSize: 12, color: record.complete ? '#86efac' : '#fca5a5', marginTop: 4 }}>
+                            {record.complete ? 'All required record fields present' : `Missing: ${record.missingFields.join(', ')}`}
+                          </div>
+                        </div>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.handoverRecordIntegrity.scope}</div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
             <div className="panel">
               <div className="panel-header">
-                <h2>Live CMMS API Connector</h2>
-                <span className={`pill ${cmmsConfig.configured ? 'live' : 'warn'}`}>
-                  {cmmsConfig.configured ? 'External CMMS Connected' : 'Built-in REST Mirror'}
+                <div>
+                  <h2>CMMS Integration</h2>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                    Server-side REST/webhook connector. Credentials are never entered into the browser.
+                  </div>
+                </div>
+                <span className={`pill ${cmmsConfig.mode === 'external_webhook' ? 'warn' : 'warn'}`}>
+                  {cmmsConfig.mode === 'external_webhook' ? 'Webhook configured · unverified' : 'Local demo mirror only'}
                 </span>
               </div>
 
               <div className="context-card">
-                <div className="context-label">Active Sync Target</div>
+                <div className="context-label">Configured target</div>
                 <div style={{ fontSize: 13, wordBreak: 'break-all' }}>{cmmsConfig.url || '/api/cmms/work-orders'}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+                  {cmmsConfig.mode === 'external_webhook'
+                    ? 'A configured URL is not proof of a successful connection. Sync a work order below to verify that the endpoint accepts the payload.'
+                    : 'No external CMMS is configured. Work orders remain in the local demo store and are not sent to a factory system.'}
+                </div>
               </div>
 
-              <form onSubmit={saveCmmsEndpoint} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <label style={{ fontSize: 12, color: 'var(--text-muted)' }}>External CMMS REST / Webhook URL (e.g. UpKeep, Fiix, Odoo, SAP PM):</label>
-                <input
-                  id="cmms-url"
-                  name="cmmsUrl"
-                  className="text-input"
-                  placeholder="https://your-cmms-api.example.com/work-orders"
-                  value={cmmsUrlInput}
-                  onChange={(e) => setCmmsUrlInput(e.target.value)}
-                />
-                <input
-                  id="cmms-key"
-                  name="cmmsKey"
-                  type="password"
-                  className="text-input"
-                  placeholder="Optional Bearer Token / API Key"
-                  value={cmmsKeyInput}
-                  onChange={(e) => setCmmsKeyInput(e.target.value)}
-                />
-                <button className="btn primary" type="submit">
-                  <Link2 size={15} /> Save CMMS Endpoint
-                </button>
-              </form>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <strong>Work-order sync tests</strong>
+                {(plantState?.workOrders || []).map((workOrder) => {
+                  const result = cmmsSyncResults[workOrder.id];
+                  return (
+                    <div key={workOrder.id} className="context-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 0 }}>
+                      <div>
+                        <strong>{workOrder.id} · {workOrder.machineName}</strong>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>{workOrder.title}</div>
+                        {result && (
+                          <div style={{ fontSize: 12, color: result.synced ? '#86efac' : '#fbbf24', marginTop: 5 }}>
+                            {result.synced ? `Accepted · HTTP ${result.statusCode}` : result.message || result.error || 'Not accepted by external CMMS'}
+                          </div>
+                        )}
+                      </div>
+                      <button className="btn" disabled={cmmsSyncLoading === workOrder.id} onClick={() => syncCmmsWorkOrder(workOrder.id)}>
+                        {cmmsSyncLoading === workOrder.id ? 'Syncing…' : 'Send test sync'}
+                      </button>
+                    </div>
+                  );
+                })}
+                {(!plantState?.workOrders || plantState.workOrders.length === 0) && (
+                  <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Create a work order in PlantPulse Live before testing CMMS sync.</div>
+                )}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12 }}>
+                Configure CMMS_API_URL and CMMS_API_KEY in the backend / Cloud Run environment, then restart the service. Use a sandbox endpoint for testing.
+              </div>
             </div>
           </div>
         )}
