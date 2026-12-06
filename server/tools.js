@@ -1,5 +1,5 @@
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
-import { retrieveSops } from './rag.js';
+import { retrieveSops, normalizeNoisyQuery } from './rag.js';
 
 export function findDuplicateWorkOrder(machineId, title) {
   const db = readDb();
@@ -15,7 +15,7 @@ export function findDuplicateWorkOrder(machineId, title) {
 export const toolExecutors = {
   search_machine({ query }) {
     const db = readDb();
-    const q = (query || '').toLowerCase().trim();
+    const q = normalizeNoisyQuery(query);
     const numMatch = q.match(/(?:machine\s*|मशीन\s*|m[-\s]?)(\d+)/i);
     let matches = [];
     if (numMatch) {
@@ -35,7 +35,7 @@ export const toolExecutors = {
           m.name.toLowerCase().includes(q) ||
           m.fullName.toLowerCase().includes(q) ||
           m.id.toLowerCase().includes(q);
-        const aliasHit = (aliases[m.id] || []).some((kw) => q.includes(kw));
+        const aliasHit = (aliases[m.id] || []).some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(q));
         return direct || aliasHit;
       });
     }

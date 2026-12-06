@@ -425,6 +425,7 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
     let resolvedMachineId = sessionContext.machineId || null;
     let finalReply = '';
     let geminiMs = 0;
+    let ttftMs = null;
     let ragMs = 0;
 
     // Multi-step tool-calling loop (up to 3 rounds) so Gemini can chain search_machine -> search_history + retrieve_sop
@@ -435,7 +436,9 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
         contents,
         config: { systemInstruction, tools },
       });
-      geminiMs += performance.now() - gStart;
+      const elapsed = performance.now() - gStart;
+      geminiMs += elapsed;
+      if (ttftMs === null) ttftMs = +elapsed.toFixed(1);
 
       const candidateParts = response.candidates?.[0]?.content?.parts || [];
       const toolCalls = response.functionCalls || [];
@@ -507,6 +510,7 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
       sources: uniqueSources,
       pendingAction,
       geminiMs: +geminiMs.toFixed(1),
+      ttftMs: ttftMs ?? +geminiMs.toFixed(1),
       ragMs: +ragMs.toFixed(1),
     };
   } catch (err) {

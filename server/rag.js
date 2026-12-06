@@ -130,8 +130,31 @@ export async function retrieveSopsVector(query, machineId = null, apiKey = null)
 }
 
 // Fast cross-language keyword + machine-aware scoring for grounded RAG retrieval
+export function normalizeNoisyQuery(query) {
+  let q = (query || '').toLowerCase().trim();
+  const replacements = [
+    [/\bm(\d+)\b/g, 'machine $1'],
+    [/मशीन\s*(\d+)/g, 'machine $1'],
+    [/vibra+sh[ae]n|vaibresh[ae]n|viberation|कंपन|kampan/g, 'vibration'],
+    [/hi+ting|tapman|गर्म|garam/g, 'overheating'],
+    [/bija+li|बिजली/g, 'bijli'],
+    [/chinga+ri|चिंगारी/g, 'spark'],
+    [/dhu+a+|धुआँ/g, 'smoke'],
+    [/लिक|lik\b|leek/g, 'leak'],
+    [/तेल/g, 'oil'],
+    [/दबाव/g, 'pressure'],
+    [/पट्टा/g, 'belt'],
+    [/पानी/g, 'water'],
+    [/आवाज़|awaz/g, 'noise'],
+  ];
+  for (const [pattern, target] of replacements) {
+    q = q.replace(pattern, target);
+  }
+  return q;
+}
+
 export function retrieveSops(query, machineId = null) {
-  const q = (query || '').toLowerCase();
+  const q = normalizeNoisyQuery(query);
   const scored = SOP_DOCUMENTS.map((doc) => {
     let score = 0;
     if (machineId && doc.machineId === machineId) score += 5;

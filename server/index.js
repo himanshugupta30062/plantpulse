@@ -12,7 +12,7 @@ import {
   consumePendingConfirmation,
   getPendingConfirmation,
 } from './agent.js';
-import { getCmmsConfig, setCmmsConfig, syncWorkOrderToCmms } from './cmms.js';
+import { getCmmsConfig, setCmmsConfig, syncWorkOrderToCmms, pullCmmsUpdates } from './cmms.js';
 import { runValidationSuite } from './eval.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -132,8 +132,13 @@ app.get('/api/cmms/config', (req, res) => {
 });
 
 app.post('/api/cmms/config', (req, res) => {
-  const { url, apiKey } = req.body || {};
-  res.json(setCmmsConfig({ url, apiKey }));
+  const { provider, url, apiKey } = req.body || {};
+  res.json(setCmmsConfig({ provider, url, apiKey }));
+});
+
+app.post('/api/cmms/pull', async (req, res) => {
+  const result = await pullCmmsUpdates();
+  res.json(result);
 });
 
 app.get('/api/cmms/work-orders', (req, res) => {
