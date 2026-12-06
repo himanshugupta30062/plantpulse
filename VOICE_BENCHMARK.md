@@ -48,3 +48,16 @@ The benchmark does not save or upload raw audio. The browser's own speech-recogn
 For an initial study, collect at least 100 distinct utterances from multiple consenting speakers. Capture matched quiet and representative plant-noise attempts, covering machine numbers, machine names, common faults, safety terms and Hindi/Hinglish code-switching. Record device/microphone, browser, language setting and test condition alongside each exported result.
 
 Report p50/p95 latency and WER by condition. Keep utterances used for tuning separate from a held-out evaluation set. A sub-second claim must state the precise boundary (for example, recognition completion to first audible acknowledgement); report full diagnosis and work-order preparation latency separately.
+
+
+## In-app field-test metadata
+
+The Voice & Noise Benchmark now captures session metadata with each exported browser or Gemini Live result:
+
+- Study ID, phrase ID, repeat number, and speaker pseudonym.
+- Test condition: quiet, machinery, fan/ventilation, or background speech.
+- Operator-entered microphone/device description and approximate speaking distance.
+- Browser user-agent and platform captured by the browser.
+- Optional notes.
+
+Use pseudonyms rather than names. Do not enter confidential plant identifiers or sensitive operational details. The metadata is included in the JSON evidence export; it is not uploaded as a separate telemetry record by this feature. Keep study IDs and phrase IDs consistent across matched quiet/noisy trials.
