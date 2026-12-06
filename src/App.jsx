@@ -509,6 +509,10 @@ export default function App() {
       } : {});
       await refreshState();
     } catch (err) {
+      if (voiceRun?.mode === 'gemini_live') {
+        setLiveBenchmarkStatus('error');
+        setLiveBenchmarkError('Could not send the Gemini Live transcript to the PlantPulse agent.');
+      }
       setMessages((prev) => [...prev, { role: 'safety', text: 'Connection error reaching PlantPulse API.' }]);
     } finally {
       setLoading(false);
