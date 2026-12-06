@@ -63,7 +63,7 @@ export function summarizeRecords(records) {
   const groups = new Map();
   for (const record of records) {
     const key = [record.condition || 'unknown', record.recognizer || 'unknown'].join(' | ');
-    if (!groups.has(key)) groups.set(key, { condition: record.condition || 'unknown', recognizer: record.recognizer || 'unknown', trials: 0, werErrors: 0, referenceWords: 0, metricValues: {} });
+    if (!groups.has(key)) groups.set(key, { condition: record.condition || 'unknown', recognizer: record.recognizer || 'unknown', trials: 0, werTrials: 0, werErrors: 0, referenceWords: 0, metricValues: {} });
     const group = groups.get(key);
     group.trials += 1;
     if (record.wer) {
@@ -81,7 +81,7 @@ export function summarizeRecords(records) {
       condition: group.condition,
       recognizer: group.recognizer,
       trials: group.trials,
-      werTrials: group.referenceWords > 0 ? group.trialsWithWer ?? undefined : 0,
+      werTrials: group.werTrials,
       pooledWerPct: group.referenceWords > 0 ? +(group.werErrors / group.referenceWords * 100).toFixed(2) : null,
       referenceWords: group.referenceWords,
       werErrors: group.werErrors,
