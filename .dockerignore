@@ -1,0 +1,26 @@
+# Git metadata and local tooling
+.git
+.github
+.vscode
+.idea
+
+# Dependencies are installed inside the Docker build
+node_modules
+**/node_modules
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+
+# Local runtime data, logs, and test output
+data
+coverage
+*.log
+npm-debug.log*
+.DS_Store
+
+# The Dockerfile creates the production bundle in its builder stage
+dist
