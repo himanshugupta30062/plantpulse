@@ -1,5 +1,6 @@
 // Grounded RAG knowledge base of approved English SOPs & safety manuals
-// Supports cross-language Hinglish/Hindi queries -> English SOP retrieval with exact citations.
+// Supports BOTH real Gemini Vector Embeddings (cosine similarity) and offline cross-language Hinglish/Hindi fallback.
+import { GoogleGenAI } from '@google/genai';
 
 export const SOP_DOCUMENTS = [
   {
@@ -76,7 +77,59 @@ export const SOP_DOCUMENTS = [
   },
 ];
 
-// Simple cross-language keyword + machine-aware scoring for grounded RAG retrieval
+let cachedEmbeddings = null;
+
+function cosineSimilarity(a, b) {
+  if (!a || !b || a.length !== b.length) return 0;
+  let dot = 0, normA = 0, normB = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  return normA && normB ? dot / (Math.sqrt(normA) * Math.sqrt(normB)) : 0;
+}
+
+export async function retrieveSopsVector(query, machineId = null, apiKey = null) {
+  const key = apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!key) return retrieveSops(query, machineId);
+
+  try {
+    const ai = new GoogleGenAI({ apiKey: key });
+    if (!cachedEmbeddings) {
+      cachedEmbeddings = new Map();
+      for (const doc of SOP_DOCUMENTS) {
+        const res = await ai.models.embedContent({
+          model: 'text-embedding-004',
+          contents: `${doc.title} ${doc.section} ${doc.content}`,
+        });
+        if (res.embedding?.values) {
+          cachedEmbeddings.set(doc.id, res.embedding.values);
+        }
+      }
+    }
+
+    const qRes = await ai.models.embedContent({
+      model: 'text-embedding-004',
+      contents: query,
+    });
+    const qVec = qRes.embedding?.values;
+    if (!qVec) return retrieveSops(query, machineId);
+
+    return SOP_DOCUMENTS.map((doc) => {
+      const sim = cosineSimilarity(qVec, cachedEmbeddings.get(doc.id));
+      const boost = machineId && doc.machineId === machineId ? 0.25 : 0;
+      return { doc, score: sim + boost };
+    })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((s) => s.doc);
+  } catch {
+    return retrieveSops(query, machineId);
+  }
+}
+
+// Fast cross-language keyword + machine-aware scoring for grounded RAG retrieval
 export function retrieveSops(query, machineId = null) {
   const q = (query || '').toLowerCase();
   const scored = SOP_DOCUMENTS.map((doc) => {

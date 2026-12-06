@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { GoogleGenAI } from '@google/genai';
 import { readDb, writeDb, resetDb, appendAudit } from './db.js';
 import { SOP_DOCUMENTS, retrieveSops } from './rag.js';
 import { handleAgentTurn, executePendingAction } from './agent.js';
@@ -92,6 +93,23 @@ app.patch('/api/work-orders/:id', (req, res) => {
   });
   writeDb(db);
   res.json({ workOrder: wo });
+});
+
+app.post('/api/test-key', async (req, res) => {
+  const key = req.body?.apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!key) {
+    return res.json({ valid: false, status: 'missing', message: 'No Gemini API key provided.' });
+  }
+  try {
+    const ai = new GoogleGenAI({ apiKey: key });
+    const out = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
+    });
+    res.json({ valid: true, status: 'active', message: `Gemini 2.5 Flash Live (${out.text?.trim() || 'OK'})` });
+  } catch (err) {
+    res.json({ valid: false, status: 'error', message: err.message || 'API key test failed' });
+  }
 });
 
 app.post('/api/reset', (req, res) => {

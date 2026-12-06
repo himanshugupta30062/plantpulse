@@ -53,6 +53,8 @@ export default function App() {
   const [lastActionText, setLastActionText] = useState('Ready for operator voice input');
   const [apiKey, setApiKey] = useState('');
   const [showKeyInput, setShowKeyInput] = useState(false);
+  const [keyStatus, setKeyStatus] = useState(null);
+  const [speechLang, setSpeechLang] = useState('hi-IN');
   const [sopFilter, setSopFilter] = useState('');
 
   const recognitionRef = useRef(null);
@@ -186,7 +188,7 @@ export default function App() {
 
     stopSpeaking(); // Barge-in support
     const rec = new SpeechRecognition();
-    rec.lang = 'hi-IN';
+    rec.lang = speechLang;
     rec.interimResults = false;
     rec.maxAlternatives = 1;
 
@@ -230,6 +232,46 @@ export default function App() {
     await refreshState();
   }
 
+  async function testGeminiKey() {
+    setKeyStatus({ loading: true, message: 'Testing key...' });
+    try {
+      const res = await fetch('/api/test-key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: apiKey || undefined }),
+      });
+      const data = await res.json();
+      setKeyStatus(data);
+    } catch {
+      setKeyStatus({ valid: false, message: 'Could not reach server.' });
+    }
+  }
+
+  function exportHandoverReport() {
+    if (!plantState) return;
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            exportedAt: new Date().toISOString(),
+            workOrders: plantState.workOrders,
+            handovers: plantState.handovers,
+            openIncidents: plantState.incidents.filter((i) => i.status !== 'resolved'),
+          },
+          null,
+          2
+        ),
+      ],
+      { type: 'application/json' }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `plantpulse-handover-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   const activeMachine = plantState?.machines?.find((m) => m.id === activeMachineId) || plantState?.machines?.[3];
 
   return (
@@ -266,19 +308,35 @@ export default function App() {
       </header>
 
       {showKeyInput && (
-        <div style={{ padding: '10px 24px', background: '#0e1b35', borderBottom: '1px solid var(--border)', display: 'flex', gap: 10, alignItems: 'center' }}>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Optional Gemini API Key:</span>
+        <div style={{ padding: '10px 24px', background: '#0e1b35', borderBottom: '1px solid var(--border)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Gemini API Key:</span>
           <input
+            id="gemini-api-key"
+            name="geminiApiKey"
             type="password"
             className="text-input"
-            style={{ maxWidth: 360 }}
-            placeholder="AIza... (leave empty for Demo Mode)"
+            style={{ maxWidth: 340 }}
+            placeholder="AIza... (or uses .env key if set)"
             value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
+            onChange={(e) => { setApiKey(e.target.value); setKeyStatus(null); }}
           />
-          <button className="btn primary" onClick={() => setShowKeyInput(false)}>Save</button>
+          <button className="btn" onClick={testGeminiKey}>Test Key</button>
+          <button className="btn primary" onClick={() => setShowKeyInput(false)}>Done</button>
+          {keyStatus && (
+            <span className={`pill ${keyStatus.valid ? 'live' : 'warn'}`} style={{ maxWidth: 480, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {keyStatus.message}
+            </span>
+          )}
         </div>
       )}
+
+      {/* KPI & Pilot Impact Strip (Slide 10 & 11) */}
+      <div style={{ display: 'flex', gap: 16, padding: '8px 24px', background: '#081020', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
+        <span>Machines Online: <strong style={{ color: '#e2e8f0' }}>{plantState?.machines?.length || 5}/5</strong></span>
+        <span>Open Work Orders: <strong style={{ color: '#fbbf24' }}>{plantState?.workOrders?.filter((w) => w.status !== 'completed').length || 0}</strong></span>
+        <span>Shift Handovers: <strong style={{ color: '#4ade80' }}>{plantState?.handovers?.length || 0}</strong></span>
+        <span>Est. Time Saved: <strong style={{ color: '#60a5fa' }}>6 min / voice report</strong></span>
+      </div>
 
       {/* 5-Screen Navigation (Slide 6 & 7) */}
       <nav className="nav-tabs">
@@ -306,7 +364,16 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <strong>Voice-First Conversation (Hindi / Hinglish / English)</strong>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Barge-in &amp; Spoken Corrections Enabled</span>
+                <select
+                  id="speech-lang"
+                  name="speechLang"
+                  value={speechLang}
+                  onChange={(e) => setSpeechLang(e.target.value)}
+                  style={{ background: '#152544', color: '#e2e8f0', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 10px', fontSize: 12 }}
+                >
+                  <option value="hi-IN">Mic: Hinglish / Hindi (hi-IN)</option>
+                  <option value="en-IN">Mic: English India (en-IN)</option>
+                </select>
               </div>
 
               <div className="chat-stream">
@@ -368,6 +435,8 @@ export default function App() {
                   }}
                 >
                   <input
+                    id="operator-voice-input"
+                    name="operatorInput"
                     className="text-input"
                     placeholder='Speak or type in Hinglish (e.g. "Machine 4 mein phir se abnormal vibration aa rahi hai")'
                     value={input}
@@ -538,7 +607,10 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <h2>Shift Handover Log</h2>
-                <span className="pill live">Next-Shift Alerts Active</span>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <span className="pill live">Next-Shift Alerts Active</span>
+                  <button className="btn" onClick={exportHandoverReport}>Export JSON</button>
+                </div>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {plantState?.handovers?.map((ho) => (
