@@ -3,7 +3,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { randomUUID } from 'node:crypto';
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
 import { toolExecutors, findDuplicateWorkOrder } from './tools.js';
-import { syncWorkOrderToCmms } from './cmms.js';
+import { syncWorkOrderToCmms, persistCmmsSync } from './cmms.js';
 import { retrieveSopsVector } from './rag.js';
 
 // One-time, server-side confirmation tokens. Client payloads never define action details.
@@ -129,16 +129,10 @@ export async function executePendingAction(pendingAction) {
     };
   }
 
-  const cmmsSync = await syncWorkOrderToCmms(woRes.workOrder);
   const db = readDb();
-  appendAudit(db, {
-    type: 'cmms',
-    action: 'cmms_sync',
-    detail: cmmsSync.synced
-      ? `External CMMS accepted ${woRes.workOrder.id} at ${cmmsSync.endpoint} (HTTP ${cmmsSync.statusCode}).`
-      : `External CMMS sync not completed for ${woRes.workOrder.id}: ${cmmsSync.message || cmmsSync.error || 'No external endpoint configured'}.`,
-    txnId: woRes.txnId,
-  });
+  const storedWorkOrder = db.workOrders.find((workOrder) => workOrder.id === woRes.workOrder.id) || woRes.workOrder;
+  const cmmsSync = await syncWorkOrderToCmms(storedWorkOrder, { records: db.cmmsRecords || [] });
+  persistCmmsSync(db, storedWorkOrder, cmmsSync);
   writeDb(db);
 
   const hoRes = toolExecutors.notify_next_shift({
