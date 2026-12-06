@@ -42,7 +42,7 @@ Mapped fields:
 
 **Important mapping boundary:** PlantPulse's machine IDs and assigned-team labels are not automatically MaintainX asset/team IDs. The adapter deliberately does not send them as numeric `assetId` or team assignment IDs. A follow-up mapping step must resolve PlantPulse machine IDs to MaintainX asset IDs and configured team/user identifiers before claiming asset/assignee synchronization.
 
-The existing operator confirmation gate remains in force. Only a confirmed PlantPulse work order is sent through the existing CMMS sync action. An HTTP error or timeout is recorded as a failed sync; it is not marked successful.
+The existing operator confirmation gate remains in force. Only a confirmed PlantPulse work order is sent through the existing CMMS sync action. An HTTP error or timeout is recorded as a failed sync; it is not marked successful. The adapter deliberately does not fall back to ordinary `POST /workorders` if the external-ID upsert endpoint rejects a request: an ordinary create request cannot guarantee duplicate prevention after a timeout or retry. Resolve the MaintainX plan, organization, permissions or API-contract issue instead of risking duplicate work orders.
 
 ## Validation sequence
 
