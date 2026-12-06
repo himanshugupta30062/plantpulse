@@ -150,8 +150,7 @@ app.post('/api/handovers/:id/acknowledge', requireRole('operator', 'admin'), (re
 });
 
 app.post('/api/live/token', requireRole('operator', 'admin'), async (req, res) => {
-  // This app currently has no user-authentication layer. Apply a small per-IP
-  // issuance limit so an anonymous caller cannot continuously mint Live tokens.
+  // Keep a per-IP issuance limit in addition to the verified operator/admin requirement.
   const now = Date.now();
   const key = req.ip || req.socket.remoteAddress || 'unknown';
   const windowMs = 10 * 60 * 1000;
