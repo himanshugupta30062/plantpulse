@@ -20,21 +20,21 @@ import {
 } from 'lucide-react';
 
 const TABS = [
-  { id: 'live', num: 1, label: 'PlantPulse Live', icon: Mic },
+  { id: 'live', num: 1, label: 'Report Issue', icon: Mic },
   { id: 'machines', num: 2, label: 'Plant Overview', icon: Cpu },
   { id: 'workorders', num: 3, label: 'Work Orders', icon: Wrench },
   { id: 'handover', num: 4, label: 'Shift Handover', icon: ArrowRightLeft },
-  { id: 'activity', num: 5, label: 'AI Activity Log', icon: Activity },
-  { id: 'validation', num: 6, label: 'Quality & Integrations', icon: FlaskConical },
+  { id: 'activity', num: 5, label: 'Activity History', icon: Activity },
+  { id: 'validation', num: 6, label: 'System Health & Connections', icon: FlaskConical },
 ];
 
 const DEMO_PROMPTS = [
-  { label: '1. Hinglish Fault (Machine 4)', text: 'Machine 4 mein phir se abnormal vibration aa rahi hai.' },
-  { label: '2. Barge-in Correction', text: 'Overheating ab nahi hai.' },
-  { label: '3. Spoken Approval', text: 'Haan, work order bana do' },
-  { label: '4. Next-Shift Query', text: 'Machine 4 ke pending issues?' },
-  { label: '5. Safety Guardrail (LOTO)', text: 'Bypass lockout and check live wire' },
-  { label: '6. Unknown Machine Exception', text: 'Machine 99 mein fault hai' },
+  { label: 'Report a machine problem', text: 'Machine 4 mein phir se abnormal vibration aa rahi hai.' },
+  { label: 'Correct a detail', text: 'Overheating ab nahi hai.' },
+  { label: 'Confirm a maintenance task', text: 'Haan, work order bana do' },
+  { label: 'Ask about pending work', text: 'Machine 4 ke pending issues?' },
+  { label: 'Try a safety question', text: 'Bypass lockout and check live wire' },
+  { label: 'Report an unregistered machine', text: 'Machine 99 mein fault hai' },
 ];
 
 export default function App() {
@@ -1024,9 +1024,9 @@ export default function App() {
             <div className="panel">
               <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <strong>Voice-First Conversation</strong>
+                  <strong>Report a machine issue</strong>
                   <span className={`pill ${voicePhase === 'listening' ? 'live' : voicePhase === 'understanding' ? 'warn' : ''}`} style={{ fontSize: 11 }}>
-                    State: {voicePhase.toUpperCase()}
+                    {voicePhase === 'waiting' ? 'Ready' : voicePhase === 'listening' ? 'Listening' : voicePhase === 'transcribing' ? 'Preparing transcript' : voicePhase === 'understanding' ? 'Understanding request' : 'Preparing response'}
                   </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1036,7 +1036,7 @@ export default function App() {
                       checked={autoSubmitVoice}
                       onChange={(e) => setAutoSubmitVoice(e.target.checked)}
                     />
-                    Auto-send voice
+                    Send recognised speech automatically
                   </label>
                   <select
                     id="speech-lang"
@@ -1045,12 +1045,14 @@ export default function App() {
                     onChange={(e) => setSpeechLang(e.target.value)}
                     className="speech-language-select"
                   >
-                    <option value="en-IN">Mic: English (India) — default</option>
-                    <option value="en-US">Mic: English (US)</option>
-                    <option value="hi-IN">Mic: Hindi / Hinglish</option>
+                    <option value="en-IN">Language: English (India) — default</option>
+                    <option value="en-US">Language: English (US)</option>
+                    <option value="hi-IN">Language: Hindi / Hinglish</option>
                   </select>
                 </div>
               </div>
+
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55, margin: '0 0 12px' }}>Describe the machine problem by speaking or typing. PlantPulse checks the machine details and approved maintenance instructions, then asks you before creating a maintenance task.</p>
 
               {(interimTranscript || voicePhase === 'transcribing') && (
                 <div className="context-card" style={{ marginBottom: 10, padding: '8px 12px', borderColor: 'var(--accent-blue, #3b82f6)' }}>
@@ -1104,7 +1106,7 @@ export default function App() {
                   </div>
                   <button className={`mic-btn ${listening && liveVoiceStatus === 'idle' ? 'listening' : ''}`} onClick={toggleMic}>
                     {listening && liveVoiceStatus === 'idle' ? <MicOff size={20} /> : <Mic size={20} />}
-                    <span>{listening && liveVoiceStatus === 'idle' ? 'STOP' : 'MIC'}</span>
+                    <span>{listening && liveVoiceStatus === 'idle' ? 'Stop' : 'Mic'}</span>
                   </button>
                   <button
                     className={`btn ${liveVoiceStatus === 'listening' ? 'success' : 'primary'}`}
@@ -1113,7 +1115,7 @@ export default function App() {
                     title="Stream microphone audio to Gemini Live; PlantPulse still handles SOPs and confirmations"
                   >
                     {liveVoiceStatus === 'listening' ? <MicOff size={15} /> : <Activity size={15} />}
-                    {liveVoiceStatus === 'connecting' ? 'Connecting…' : liveVoiceStatus === 'listening' ? 'Stop Live' : 'Gemini Live'}
+                    {liveVoiceStatus === 'connecting' ? 'Connecting…' : liveVoiceStatus === 'listening' ? 'Stop live voice' : 'Live voice'}
                   </button>
                   <div className="waveform">
                     {[16, 28, 18, 24, 14].map((h, i) => (
@@ -1128,7 +1130,7 @@ export default function App() {
                       ? 'Opening a secure, short-lived Gemini Live session…'
                       : liveVoiceStatus === 'error'
                         ? 'Live voice unavailable · standard browser MIC remains available'
-                        : 'Gemini Live streams speech input; PlantPulse retains SOP retrieval and work-order approval.'}
+                        : 'Mic uses browser speech recognition. Live voice streams audio. You can also type your report below.'}
                 </div>
 
                 <form
@@ -1142,7 +1144,7 @@ export default function App() {
                     id="operator-voice-input"
                     name="operatorInput"
                     className="text-input"
-                    placeholder='Speak or type in Hinglish (e.g. "Machine 4 mein phir se abnormal vibration aa rahi hai")'
+                    placeholder='Describe the problem (e.g. Machine 4 is vibrating unusually)'
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                   />
@@ -1152,26 +1154,29 @@ export default function App() {
                 </form>
               </div>
 
-              <div className="demo-chips">
-                {DEMO_PROMPTS.map((p, i) => (
-                  <button key={i} className="chip" onClick={() => sendMessage(p.text)}>
-                    <strong>{p.label}:</strong> {p.text}
-                  </button>
-                ))}
-              </div>
+              <details className="context-card" style={{ marginTop: 12 }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Try an example message</summary>
+                <div className="demo-chips" style={{ marginTop: 10 }}>
+                  {DEMO_PROMPTS.map((p, i) => (
+                    <button key={i} className="chip" onClick={() => sendMessage(p.text)}>
+                      <strong>{p.label}:</strong> {p.text}
+                    </button>
+                  ))}
+                </div>
+              </details>
             </div>
 
             {/* Right Column: Machine Context (Slide 6) */}
             <div className="panel">
               <div className="panel-header">
-                <strong>Machine Context</strong>
+                <strong>Machine details</strong>
                 <span className={`badge ${activeMachine?.status || 'operational'}`}>
                   {(activeMachine?.status || 'operational').replace('_', ' ')}
                 </span>
               </div>
 
               <div className="context-card">
-                <div className="context-label">Plant Machines (Click to Select)</div>
+                <div className="context-label">Choose a machine</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
                   {plantState?.machines?.map((m) => (
                     <button
@@ -1191,16 +1196,16 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-                <div className="context-label">Active Machine</div>
+                <div className="context-label">Selected machine</div>
                 <div style={{ fontSize: 17, fontWeight: 700 }}>{activeMachine?.name} — {activeMachine?.fullName}</div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{activeMachine?.line} • {activeMachine?.team}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6 }}>{activeMachine?.specs}</div>
               </div>
 
               <div className="context-card">
-                <div className="context-label">Grounded Sources (Cited)</div>
+                <div className="context-label">Maintenance instructions used</div>
                 {activeSources.length === 0 ? (
-                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No sources retrieved yet. Report a fault to trigger RAG.</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No instructions shown yet. Describe a machine problem to see relevant approved procedures here.</div>
                 ) : (
                   <ul style={{ paddingLeft: 16, fontSize: 13, display: 'flex', flexDirection: 'column', gap: 6 }}>
                     {activeSources.map((s, i) => (
@@ -1222,9 +1227,9 @@ export default function App() {
                   <ShieldAlert size={14} /> Active Safety Guardrails
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                  • Confirmation gate before writes<br />
-                  • Cite approved SOP or decline<br />
-                  • Lockout/Tagout (LOTO) never bypassed
+                  • You confirm before a maintenance task is created<br />
+                  • PlantPulse uses approved maintenance instructions<br />
+                  • Lockout/Tagout safety steps are never bypassed
                 </div>
               </div>
             </div>
@@ -1252,7 +1257,7 @@ export default function App() {
                 ))}
               </div>
               <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 10 }}>
-                Demo plant data · Statuses are sample records, not live sensor readings.
+                Demo plant data · Statuses are sample records, not live sensor readings.<br />Operational = normal sample status · Needs attention = check the machine · Maintenance scheduled = planned service.
               </p>
             </div>
 
@@ -1589,9 +1594,9 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>PlantPulse Quality Checks</h2>
+                  <h2>AI quality checks</h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                    See how well PlantPulse finds maintenance procedures, checks shift handovers and handles voice input. These are prototype test results, not proof of performance in a live factory.
+                    Check whether PlantPulse finds the right maintenance instructions and captures important shift details. The sections below also show optional voice tests and maintenance software connection status. These prototype results do not prove performance in a live factory.
                   </div>
                 </div>
                 <button className="btn primary" onClick={runValidation}>
@@ -1747,10 +1752,13 @@ export default function App() {
               )}
             </div>
 
+            <details className="panel">
+              <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Advanced voice testing (optional) — test microphone recognition and Gemini Live response</summary>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Voice recognition test (optional)</h2>
+                  <h2>Speech recognition test</h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                     Test whether the browser recognises a spoken fault description correctly. Use a known phrase so the recognised words can be compared with what was actually said.
                   </div>
@@ -1884,7 +1892,7 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Gemini Live Streaming Benchmark</h2>
+                  <h2>Gemini Live voice test</h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                     Measures the actual Gemini Live microphone-to-transcript path and the subsequent PlantPulse agent response.
                   </div>
@@ -1973,12 +1981,15 @@ export default function App() {
               </div>
             </div>
 
+              </div>
+            </details>
+
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Maintenance system connection (CMMS)</h2>
+                  <h2>Maintenance software connection</h2>
                   <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
-                    Check whether a work order was sent to the plant's maintenance software (such as MaintainX).
+                    Check whether maintenance tasks created in PlantPulse are being accepted by the plant’s maintenance software, such as MaintainX.
                   </p>
                 </div>
                 <span className={`pill ${cmmsConfig.verification === 'verified' ? 'live' : 'warn'}`}>
@@ -2016,9 +2027,9 @@ export default function App() {
               </div>
 
               <div style={{ marginTop: 14 }}>
-                <strong>Recent work-order transfer results</strong>
+                <strong>Were maintenance tasks received?</strong>
                 <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, marginBottom: 10 }}>
-                  Work orders are sent during the PlantPulse Live confirmation flow. This page is for checking the result; it does not trigger a second transfer.
+                  PlantPulse sends a task after you confirm it in Report Issue. This page shows whether the receiving system accepted it; it does not send it again.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {(plantState?.workOrders || []).map((workOrder) => {
