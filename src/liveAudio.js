@@ -1,7 +1,7 @@
 import { calculateLiveVoiceTimings, summarizeAudioLevels } from './voiceMetrics.js';
 
-const LIVE_WS_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
-
+// Ephemeral-token Live connections must use the v1alpha constrained WebSocket endpoint.
+const LIVE_WS_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
 export function downsampleToPcm16(input, inputSampleRate, outputSampleRate = 16000) {
   if (!input || !Number.isFinite(inputSampleRate) || inputSampleRate <= 0 || outputSampleRate <= 0) {
     throw new TypeError('Audio samples and valid sample rates are required.');
