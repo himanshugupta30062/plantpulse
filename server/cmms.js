@@ -133,7 +133,6 @@ function buildMaintainXWorkOrder(workOrder, payload) {
       plantPulseStatus: payload.status || null,
       idempotencyKey: payload.idempotencyKey,
     },
-    externalId: workOrder.id,
     priority,
     type: 'REACTIVE',
   };
