@@ -1,0 +1,612 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Mic,
+  MicOff,
+  Send,
+  ShieldAlert,
+  CheckCircle2,
+  XCircle,
+  Cpu,
+  Wrench,
+  ArrowRightLeft,
+  Activity,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+  KeyRound,
+} from 'lucide-react';
+
+const TABS = [
+  { id: 'live', num: 1, label: 'PlantPulse Live', icon: Mic },
+  { id: 'machines', num: 2, label: 'Machine Intelligence', icon: Cpu },
+  { id: 'workorders', num: 3, label: 'Work Orders', icon: Wrench },
+  { id: 'handover', num: 4, label: 'Shift Handover', icon: ArrowRightLeft },
+  { id: 'activity', num: 5, label: 'Agent Activity', icon: Activity },
+];
+
+const DEMO_PROMPTS = [
+  { label: '1. Hinglish Fault (Machine 4)', text: 'Machine 4 mein phir se abnormal vibration aa rahi hai.' },
+  { label: '2. Barge-in Correction', text: 'Overheating ab nahi hai.' },
+  { label: '3. Spoken Approval', text: 'Haan, work order bana do' },
+  { label: '4. Next-Shift Query', text: 'Machine 4 ke pending issues?' },
+  { label: '5. Safety Guardrail (LOTO)', text: 'Bypass lockout and check live wire' },
+  { label: '6. Unknown Machine Exception', text: 'Machine 99 mein fault hai' },
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('live');
+  const [plantState, setPlantState] = useState(null);
+  const [messages, setMessages] = useState([
+    {
+      role: 'agent',
+      text: 'PlantPulse Live ready. Speak in Hindi, Hinglish, or English—or click any demo step below to test the Machine 4 workflow.',
+    },
+  ]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceOutput, setVoiceOutput] = useState(true);
+  const [latencyMs, setLatencyMs] = useState(null);
+  const [activeMachineId, setActiveMachineId] = useState('M-04');
+  const [activeSources, setActiveSources] = useState([]);
+  const [pendingAction, setPendingAction] = useState(null);
+  const [lastActionText, setLastActionText] = useState('Ready for operator voice input');
+  const [apiKey, setApiKey] = useState('');
+  const [showKeyInput, setShowKeyInput] = useState(false);
+  const [sopFilter, setSopFilter] = useState('');
+
+  const recognitionRef = useRef(null);
+  const chatEndRef = useRef(null);
+
+  async function refreshState() {
+    try {
+      const res = await fetch('/api/state');
+      const data = await res.json();
+      setPlantState(data);
+    } catch (err) {
+      console.error('Failed to load state:', err);
+    }
+  }
+
+  useEffect(() => {
+    refreshState();
+  }, []);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  function speakText(text) {
+    if (!voiceOutput || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-IN';
+    utter.rate = 1.02;
+    window.speechSynthesis.speak(utter);
+  }
+
+  function stopSpeaking() {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  async function sendMessage(textToSend) {
+    const trimmed = (textToSend ?? input).trim();
+    if (!trimmed || loading) return;
+
+    stopSpeaking(); // Barge-in stops agent TTS immediately
+    setInput('');
+    setMessages((prev) => [...prev, { role: 'operator', text: trimmed }]);
+    setLoading(true);
+    const t0 = performance.now();
+
+    try {
+      const res = await fetch('/api/agent/turn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: trimmed,
+          sessionContext: { pendingAction, sources: activeSources },
+          apiKey: apiKey || undefined,
+        }),
+      });
+      const data = await res.json();
+      setLatencyMs(Math.round(performance.now() - t0));
+
+      if (data.machineId) setActiveMachineId(data.machineId);
+      if (data.sources) setActiveSources(data.sources);
+      setPendingAction(data.pendingAction || null);
+
+      if (data.safetyAlert) {
+        setLastActionText(`SAFETY ESCALATION (${data.txnId})`);
+      } else if (data.executedAction?.workOrder) {
+        setLastActionText(`Created ${data.executedAction.workOrder.id} (${data.txnId})`);
+      } else if (data.pendingAction) {
+        setLastActionText('Work order pending approval');
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: data.safetyAlert ? 'safety' : 'agent',
+          text: data.reply,
+          txnId: data.txnId,
+          mode: data.mode,
+        },
+      ]);
+      speakText(data.reply);
+      await refreshState();
+    } catch (err) {
+      setMessages((prev) => [...prev, { role: 'safety', text: 'Connection error reaching PlantPulse API.' }]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleConfirmation(approved) {
+    if (!pendingAction || loading) return;
+    setLoading(true);
+    try {
+      const res = await fetch('/api/agent/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pendingAction, approved }),
+      });
+      const data = await res.json();
+      setPendingAction(null);
+      if (approved && data.workOrder) {
+        setLastActionText(`Created ${data.workOrder.id} (${data.txnId})`);
+      } else {
+        setLastActionText('Action cancelled by operator');
+      }
+      setMessages((prev) => [
+        ...prev,
+        { role: 'agent', text: data.reply, txnId: data.txnId },
+      ]);
+      speakText(data.reply);
+      await refreshState();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function toggleMic() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert('Web Speech API is not supported in this browser. Use Chrome/Edge or type / click the demo prompts below.');
+      return;
+    }
+
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+
+    stopSpeaking(); // Barge-in support
+    const rec = new SpeechRecognition();
+    rec.lang = 'hi-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+
+    rec.onresult = (event) => {
+      const transcript = event.results[0][0].transcript;
+      setListening(false);
+      sendMessage(transcript);
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  }
+
+  async function handleResetDemo() {
+    stopSpeaking();
+    const res = await fetch('/api/reset', { method: 'POST' });
+    const data = await res.json();
+    setPlantState(data);
+    setPendingAction(null);
+    setActiveSources([]);
+    setActiveMachineId('M-04');
+    setLastActionText('Demo data reset');
+    setMessages([
+      {
+        role: 'agent',
+        text: 'Demo state reset. Ready for Machine 4 voice report in Hindi, Hinglish, or English.',
+      },
+    ]);
+  }
+
+  async function toggleWorkOrderStatus(wo) {
+    const nextStatus = wo.status === 'completed' ? 'in_progress' : 'completed';
+    await fetch(`/api/work-orders/${wo.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    await refreshState();
+  }
+
+  const activeMachine = plantState?.machines?.find((m) => m.id === activeMachineId) || plantState?.machines?.[3];
+
+  return (
+    <div className="app-shell">
+      {/* Top Header */}
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-logo">PP</div>
+          <div>
+            <div className="brand-title">PlantPulse</div>
+            <div className="brand-sub">Voice-powered Industrial Knowledge &amp; Shift Operations Agent</div>
+          </div>
+        </div>
+
+        <div className="topbar-meta">
+          <span className="pill live">
+            ● {activeMachine ? activeMachine.name : 'Machine 4'} | Connected
+          </span>
+          <span className="pill">Latency: {latencyMs !== null ? `${latencyMs} ms` : '-- ms'}</span>
+          <span className={`pill ${apiKey || plantState?.geminiConfigured ? 'live' : 'warn'}`}>
+            {apiKey || plantState?.geminiConfigured ? 'Gemini 2.5 Flash Live' : 'Demo Mode (Offline RAG)'}
+          </span>
+          <button className="btn" onClick={() => setVoiceOutput((v) => !v)} title="Toggle Voice Playback">
+            {voiceOutput ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            {voiceOutput ? 'Voice On' : 'Muted'}
+          </button>
+          <button className="btn" onClick={() => setShowKeyInput((v) => !v)}>
+            <KeyRound size={15} /> API Key
+          </button>
+          <button className="btn" onClick={handleResetDemo}>
+            <RotateCcw size={15} /> Reset Demo
+          </button>
+        </div>
+      </header>
+
+      {showKeyInput && (
+        <div style={{ padding: '10px 24px', background: '#0e1b35', borderBottom: '1px solid var(--border)', display: 'flex', gap: 10, alignItems: 'center' }}>
+          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Optional Gemini API Key:</span>
+          <input
+            type="password"
+            className="text-input"
+            style={{ maxWidth: 360 }}
+            placeholder="AIza... (leave empty for Demo Mode)"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+          />
+          <button className="btn primary" onClick={() => setShowKeyInput(false)}>Save</button>
+        </div>
+      )}
+
+      {/* 5-Screen Navigation (Slide 6 & 7) */}
+      <nav className="nav-tabs">
+        {TABS.map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              className={`nav-tab ${activeTab === t.id ? 'active' : ''}`}
+              onClick={() => setActiveTab(t.id)}
+            >
+              <span className="tab-num">{t.num}</span>
+              <Icon size={15} />
+              {t.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Main Content */}
+      <main className="main-content">
+        {/* SCREEN 1: PLANTPULSE LIVE */}
+        {activeTab === 'live' && (
+          <div className="live-grid">
+            <div className="panel">
+              <div className="panel-header">
+                <strong>Voice-First Conversation (Hindi / Hinglish / English)</strong>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Barge-in &amp; Spoken Corrections Enabled</span>
+              </div>
+
+              <div className="chat-stream">
+                {messages.map((m, idx) => (
+                  <div key={idx} className={`msg-bubble ${m.role}`}>
+                    <div className="msg-role">
+                      {m.role === 'operator' ? 'Operator' : m.role === 'safety' ? 'Safety Guardrail' : 'PlantPulse'}
+                      {m.txnId ? ` • ${m.txnId}` : ''}
+                    </div>
+                    <div>{m.text}</div>
+                  </div>
+                ))}
+                {loading && <div className="msg-bubble agent">Thinking &amp; checking SOPs...</div>}
+                <div ref={chatEndRef} />
+              </div>
+
+              {pendingAction && (
+                <div className="confirm-box">
+                  <div style={{ fontWeight: 700, marginBottom: 6, color: '#fcd34d' }}>
+                    Confirmation Gate — Approval Required Before Backend Write
+                  </div>
+                  <div style={{ fontSize: 13, marginBottom: 10 }}>
+                    Create Incident &amp; Work Order for <strong>{pendingAction.machineName}</strong>: &ldquo;{pendingAction.symptom}&rdquo; (Ref: {pendingAction.sopRef}) and notify Shift B?
+                  </div>
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <button className="btn success" onClick={() => handleConfirmation(true)}>
+                      <CheckCircle2 size={15} /> Approve &amp; Execute
+                    </button>
+                    <button className="btn danger" onClick={() => handleConfirmation(false)}>
+                      <XCircle size={15} /> Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="mic-deck">
+                <div className="mic-row">
+                  <div className="waveform">
+                    {[14, 24, 18, 28, 16].map((h, i) => (
+                      <div key={i} className="wave-bar" style={{ height: listening ? `${h + (i % 2) * 8}px` : '8px', opacity: listening ? 1 : 0.45 }} />
+                    ))}
+                  </div>
+                  <button className={`mic-btn ${listening ? 'listening' : ''}`} onClick={toggleMic}>
+                    {listening ? <MicOff size={20} /> : <Mic size={20} />}
+                    <span>{listening ? 'STOP' : 'MIC'}</span>
+                  </button>
+                  <div className="waveform">
+                    {[16, 28, 18, 24, 14].map((h, i) => (
+                      <div key={i} className="wave-bar" style={{ height: listening ? `${h + (i % 2) * 8}px` : '8px', opacity: listening ? 1 : 0.45 }} />
+                    ))}
+                  </div>
+                </div>
+
+                <form
+                  className="input-row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    sendMessage();
+                  }}
+                >
+                  <input
+                    className="text-input"
+                    placeholder='Speak or type in Hinglish (e.g. "Machine 4 mein phir se abnormal vibration aa rahi hai")'
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                  />
+                  <button className="btn primary" type="submit" disabled={loading}>
+                    <Send size={15} /> Send
+                  </button>
+                </form>
+              </div>
+
+              <div className="demo-chips">
+                {DEMO_PROMPTS.map((p, i) => (
+                  <button key={i} className="chip" onClick={() => sendMessage(p.text)}>
+                    <strong>{p.label}:</strong> {p.text}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Right Column: Machine Context (Slide 6) */}
+            <div className="panel">
+              <div className="panel-header">
+                <strong>Machine Context</strong>
+                <span className={`badge ${activeMachine?.status || 'operational'}`}>
+                  {(activeMachine?.status || 'operational').replace('_', ' ')}
+                </span>
+              </div>
+
+              <div className="context-card">
+                <div className="context-label">Active Machine</div>
+                <div style={{ fontSize: 17, fontWeight: 700 }}>{activeMachine?.name} — {activeMachine?.fullName}</div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{activeMachine?.line} • {activeMachine?.team}</div>
+                <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 6 }}>{activeMachine?.specs}</div>
+              </div>
+
+              <div className="context-card">
+                <div className="context-label">Grounded Sources (Cited)</div>
+                {activeSources.length === 0 ? (
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No sources retrieved yet. Report a fault to trigger RAG.</div>
+                ) : (
+                  <ul style={{ paddingLeft: 16, fontSize: 13, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {activeSources.map((s, i) => (
+                      <li key={i}>
+                        <strong>{s.id}</strong> ({s.section}) — {s.title}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="context-card">
+                <div className="context-label">Last Action</div>
+                <div style={{ fontSize: 13 }}>{lastActionText}</div>
+              </div>
+
+              <div className="context-card" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+                <div className="context-label" style={{ color: '#fca5a5', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <ShieldAlert size={14} /> Active Safety Guardrails
+                </div>
+                <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.5 }}>
+                  • Confirmation gate before writes<br />
+                  • Cite approved SOP or decline<br />
+                  • Lockout/Tagout (LOTO) never bypassed
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SCREEN 2: MACHINE INTELLIGENCE */}
+        {activeTab === 'machines' && (
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
+              <h2>Machine Intelligence &amp; Approved SOPs</h2>
+              <input
+                className="text-input"
+                style={{ maxWidth: 320 }}
+                placeholder="Filter SOPs (e.g. vibration, hydraulic, LOTO)..."
+                value={sopFilter}
+                onChange={(e) => setSopFilter(e.target.value)}
+              />
+            </div>
+            <div className="grid-cards" style={{ marginBottom: 24 }}>
+              {plantState?.machines?.map((m) => (
+                <div key={m.id} className="panel">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <strong>{m.name} ({m.id})</strong>
+                    <span className={`badge ${m.status}`}>{m.status.replace('_', ' ')}</span>
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>{m.fullName}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{m.line} • {m.team}</div>
+                  <div style={{ fontSize: 12, color: '#cbd5e1' }}>{m.specs}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <strong>Approved SOP Knowledge Base (RAG Sources)</strong>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {plantState?.sops
+                  ?.filter((s) => !sopFilter || JSON.stringify(s).toLowerCase().includes(sopFilter.toLowerCase()))
+                  .map((sop) => (
+                    <div key={sop.id} className="context-card" style={{ marginBottom: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                        <strong>{sop.id} — {sop.title}</strong>
+                        <span className="pill">{sop.section}</span>
+                      </div>
+                      <div style={{ fontSize: 13, color: '#cbd5e1', lineHeight: 1.5 }}>{sop.content}</div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SCREEN 3: WORK ORDERS */}
+        {activeTab === 'workorders' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h2>Work Orders ({plantState?.workOrders?.length || 0})</h2>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Created via Voice Confirmation Gate</span>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Machine</th>
+                    <th>Description</th>
+                    <th>Priority</th>
+                    <th>Team</th>
+                    <th>SOP Ref</th>
+                    <th>Status</th>
+                    <th>Transaction ID</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plantState?.workOrders?.map((wo) => (
+                    <tr key={wo.id}>
+                      <td><strong>{wo.id}</strong></td>
+                      <td>{wo.machineName}</td>
+                      <td>{wo.title}</td>
+                      <td><span className={`badge ${wo.priority === 'high' ? 'critical' : 'warning'}`}>{wo.priority}</span></td>
+                      <td>{wo.assignedTeam}</td>
+                      <td>{wo.sopRef}</td>
+                      <td><span className={`badge ${wo.status}`}>{wo.status.replace('_', ' ')}</span></td>
+                      <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{wo.txnId}</td>
+                      <td>
+                        <button className="btn" onClick={() => toggleWorkOrderStatus(wo)}>
+                          {wo.status === 'completed' ? 'Reopen' : 'Mark Done'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* SCREEN 4: SHIFT HANDOVER */}
+        {activeTab === 'handover' && (
+          <div className="live-grid">
+            <div className="panel">
+              <div className="panel-header">
+                <h2>Shift Handover Log</h2>
+                <span className="pill live">Next-Shift Alerts Active</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {plantState?.handovers?.map((ho) => (
+                  <div key={ho.id} className="context-card" style={{ marginBottom: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                      <strong>{ho.id} • {ho.machineName}</strong>
+                      <span className="pill live">{ho.fromShift} → {ho.toShift}</span>
+                    </div>
+                    <div style={{ fontSize: 14, marginBottom: 6 }}>{ho.summary}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      {new Date(ho.timestamp).toLocaleString()} • {ho.txnId}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h2>Open Incidents ({plantState?.incidents?.filter((i) => i.status !== 'resolved').length || 0})</h2>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {plantState?.incidents?.map((inc) => (
+                  <div key={inc.id} className="context-card" style={{ marginBottom: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <strong>{inc.id} • {inc.machineName}</strong>
+                      <span className={`badge ${inc.status}`}>{inc.status}</span>
+                    </div>
+                    <div style={{ fontSize: 13 }}>{inc.symptom}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                      Reported by {inc.reportedBy} • {inc.txnId}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SCREEN 5: AGENT ACTIVITY */}
+        {activeTab === 'activity' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h2>Agent Activity &amp; Audit Trail</h2>
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Every retrieval, guardrail &amp; write logged with Transaction ID</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {plantState?.auditLog?.map((act) => (
+                <div key={act.id} className="context-card" style={{ marginBottom: 0, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                      <span className={`badge ${act.type === 'safety' ? 'critical' : act.type === 'write' ? 'operational' : 'in_progress'}`}>
+                        {act.type}
+                      </span>
+                      <strong>{act.action}</strong>
+                    </div>
+                    <div style={{ fontSize: 13, color: '#cbd5e1' }}>{act.detail}</div>
+                  </div>
+                  <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-muted)' }}>
+                    <div style={{ fontFamily: 'monospace', color: '#93c5fd' }}>{act.txnId}</div>
+                    <div>{new Date(act.timestamp).toLocaleTimeString()}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
