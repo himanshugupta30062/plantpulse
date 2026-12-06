@@ -90,7 +90,7 @@ export class GeminiLiveMicrophone {
           setup: {
             model: model.startsWith('models/') ? model : `models/${model}`,
             generationConfig: { responseModalities: ['TEXT'] },
-            inputAudioTranscription: { mode: 'smart' },
+            inputAudioTranscription: {},
           },
         }));
       };
@@ -114,7 +114,7 @@ export class GeminiLiveMicrophone {
           this.transcript = text.trim();
           this.turnHandled = false;
         }
-        if (content?.turnComplete && this.transcript && !this.turnHandled) {
+        if ((content?.generationComplete || content?.turnComplete || content?.inputTranscription?.finished) && this.transcript && !this.turnHandled) {
           const finalTranscript = this.transcript;
           this.transcript = '';
           this.turnHandled = true;
