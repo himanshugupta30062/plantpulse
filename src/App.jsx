@@ -77,8 +77,6 @@ export default function App() {
   const [selectedMachineId, setSelectedMachineId] = useState('M-04');
   const [evalReport, setEvalReport] = useState(null);
   const [cmmsConfig, setCmmsConfig] = useState({ configured: false, url: '' });
-  const [cmmsSyncResults, setCmmsSyncResults] = useState({});
-  const [cmmsSyncLoading, setCmmsSyncLoading] = useState(null);
   const [evalError, setEvalError] = useState('');
   const [voiceBenchmarkExpected, setVoiceBenchmarkExpected] = useState('मशीन नंबर 3 में बार-बार vibration हो रही है। संभावित कारण और recommended action बताओ।');
   const [voiceTestCondition, setVoiceTestCondition] = useState('quiet');
@@ -861,24 +859,6 @@ export default function App() {
     }
   }
 
-  async function syncCmmsWorkOrder(workOrderId) {
-    setCmmsSyncLoading(workOrderId);
-    try {
-      const res = await apiFetch(`/api/cmms/sync/${workOrderId}`, { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || data.error || 'CMMS sync failed.');
-      setCmmsSyncResults((previous) => ({ ...previous, [workOrderId]: data }));
-      await refreshState();
-    } catch (error) {
-      setCmmsSyncResults((previous) => ({
-        ...previous,
-        [workOrderId]: { synced: false, message: error.message },
-      }));
-    } finally {
-      setCmmsSyncLoading(null);
-    }
-  }
-
   function exportHandoverReport() {
     if (!plantState) return;
     const blob = new Blob(
@@ -1621,7 +1601,7 @@ export default function App() {
               {evalError && <div className="context-card" style={{ borderColor: '#dc2626', color: 'var(--status-danger-text)' }}>{evalError}</div>}
               {!evalReport ? (
                 <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-                  Select **Run quality checks** to test whether PlantPulse finds the right maintenance procedure and whether important shift details are recorded. Results are based on the built-in test examples.
+                  Select Run quality checks to test whether PlantPulse finds the right maintenance procedure and whether important shift details are recorded. Results are based on the built-in test examples.
                 </div>
               ) : (
                 <>
@@ -1700,7 +1680,7 @@ export default function App() {
                     <table>
                       <thead>
                         <tr>
-                          <th>Test case</th><th>Expected SOP</th><th>Top 3 retrieved</th><th>Retrieval</th><th>Result</th>
+                          <th>Question tested</th><th>Correct procedure</th><th>Procedures found</th><th>Search time</th><th>Outcome</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2032,6 +2012,7 @@ export default function App() {
                   {(plantState?.workOrders || []).map((workOrder) => {
                     const sync = workOrder.cmmsSync;
                     const accepted = Boolean(sync?.synced);
+                    const transferLabel = !sync ? 'No transfer recorded yet' : accepted ? 'Accepted by maintenance system' : 'Not accepted · review result';
                     return (
                       <div key={workOrder.id} className="context-card" style={{ marginBottom: 0 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
@@ -2040,7 +2021,7 @@ export default function App() {
                             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>{workOrder.title}</div>
                             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Assigned to {workOrder.assignedTeam || 'Team not assigned'} · Status: {String(workOrder.status || 'unknown').replaceAll('_', ' ')}</div>
                           </div>
-                          <span className={`badge ${accepted ? 'operational' : 'warning'}`}>{accepted ? 'Accepted by maintenance system' : 'Transfer not confirmed'}</span>
+                          <span className={`badge ${accepted ? 'operational' : 'warning'}`}>{transferLabel}</span>
                         </div>
                         {sync && (
                           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.5 }}>
