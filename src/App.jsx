@@ -489,6 +489,7 @@ export default function App() {
     try {
       await live.start();
     } catch (error) {
+      live.stop();
       liveVoiceRef.current = null;
       setListening(false);
       setLiveVoiceStatus('error');
