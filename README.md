@@ -34,6 +34,8 @@ For Cloud Run, set these as service environment variables or secrets. Never ente
 
 The generic connector sends a POST payload with `Idempotency-Key` (the PlantPulse transaction ID) and `X-PlantPulse-Work-Order-ID` headers. A remote CMMS should honour the idempotency header and return its record ID in `externalId`, `id`, or `X-Resource-ID`. A successful HTTP response is recorded with the returned external ID when supplied. SAP PM, IBM Maximo, MaintainX, Fiix, or other systems may require a dedicated adapter for their authentication, schema, and lifecycle APIs.
 
+The adapter's HTTP contract is covered by an integration test that starts a local HTTP receiver and verifies the POST body, idempotency and source-work-order headers, optional bearer authentication, external-ID capture, and rejection of unsuccessful HTTP responses. Run the full suite with `npm test`.
+
 The built-in sandbox is a local prototype record store, not a live CMMS or durable production database. Cloud Run's local filesystem is ephemeral; use managed persistent storage before operational use. Work-order creation remains behind the existing explicit operator confirmation gate.
 
 ## Quick start
