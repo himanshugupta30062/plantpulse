@@ -493,7 +493,7 @@ export default function App() {
           parts: [{ text: m.text }],
         }));
 
-      const res = await fetch('/api/agent/turn', {
+      const res = await apiFetch('/api/agent/turn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -644,7 +644,7 @@ export default function App() {
     if (!pendingAction?.confirmationId || loading) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/agent/confirm', {
+      const res = await apiFetch('/api/agent/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirmationId: pendingAction.confirmationId, approved }),
@@ -740,7 +740,7 @@ export default function App() {
 
   async function handleResetDemo() {
     stopSpeaking();
-    const res = await fetch('/api/reset', { method: 'POST' });
+    const res = await apiFetch('/api/reset', { method: 'POST' });
     const data = await res.json();
     setPlantState(data);
     setPendingAction(null);
@@ -757,7 +757,7 @@ export default function App() {
 
   async function toggleWorkOrderStatus(wo) {
     const nextStatus = wo.status === 'completed' ? 'in_progress' : 'completed';
-    await fetch(`/api/work-orders/${wo.id}`, {
+    await apiFetch(`/api/work-orders/${wo.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: nextStatus }),
@@ -766,7 +766,7 @@ export default function App() {
   }
 
   async function acknowledgeHandover(handoverId) {
-    await fetch(`/api/handovers/${handoverId}/acknowledge`, {
+    await apiFetch(`/api/handovers/${handoverId}/acknowledge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ acknowledgedBy: 'Shift B Supervisor' }),
@@ -777,7 +777,7 @@ export default function App() {
   async function testGeminiKey() {
     setKeyStatus({ loading: true, message: 'Testing server key...' });
     try {
-      const res = await fetch('/api/test-key', { method: 'POST' });
+      const res = await apiFetch('/api/test-key', { method: 'POST' });
       const data = await res.json();
       setKeyStatus(data);
     } catch {
@@ -788,7 +788,7 @@ export default function App() {
   async function runValidation() {
     setEvalError('');
     try {
-      const res = await fetch('/api/eval/run');
+      const res = await apiFetch('/api/eval/run');
       if (!res.ok) throw new Error('Validation endpoint returned an error.');
       const data = await res.json();
       setEvalReport(data);
@@ -800,7 +800,7 @@ export default function App() {
   async function syncCmmsWorkOrder(workOrderId) {
     setCmmsSyncLoading(workOrderId);
     try {
-      const res = await fetch(`/api/cmms/sync/${workOrderId}`, { method: 'POST' });
+      const res = await apiFetch(`/api/cmms/sync/${workOrderId}`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error || 'CMMS sync failed.');
       setCmmsSyncResults((previous) => ({ ...previous, [workOrderId]: data }));
