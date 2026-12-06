@@ -6,7 +6,7 @@ const runtimeCmmsConfig = {
   mode: process.env.CMMS_MODE || 'sandbox',
   provider: (process.env.CMMS_PROVIDER || '').toLowerCase(),
   organizationId: process.env.MAINTAINX_ORGANIZATION_ID || '',
-  maintainXBaseUrl: (process.env.MAINTAINX_API_BASE_URL || 'https://api.getmaintainx.com/v1').replace(/\\/$/, ''),
+  maintainXBaseUrl: (process.env.MAINTAINX_API_BASE_URL || 'https://api.getmaintainx.com/v1').replace(/\/+$/, ''),
 };
 
 export function getCmmsConfig() {
@@ -159,7 +159,7 @@ async function syncWorkOrderToMaintainX(workOrder, {
   }
 
   const externalId = encodeURIComponent(String(workOrder.id));
-  const endpoint = `${baseUrl.replace(/\\/$/, '')}/workorders/external/${externalId}`;
+  const endpoint = `${baseUrl.replace(/\/+$/, '')}/workorders/external/${externalId}`;
   const headers = {
     Authorization: `Bearer ${apiKey}`,
     'Content-Type': 'application/json',
@@ -182,7 +182,7 @@ async function syncWorkOrderToMaintainX(workOrder, {
       duplicate: false,
       mode: 'maintainx_rest',
       statusCode: response.status,
-      endpoint: `${baseUrl.replace(/\\/$/, '')}/workorders/external/{externalId}`,
+      endpoint: `${baseUrl.replace(/\/+$/, '')}/workorders/external/{externalId}`,
       externalId: remoteId === null ? workOrder.id : String(remoteId),
       idempotencyKey: payload.idempotencyKey,
       message: response.ok
@@ -198,7 +198,7 @@ async function syncWorkOrderToMaintainX(workOrder, {
       statusCode: 0,
       idempotencyKey: payload.idempotencyKey,
       error: error.name === 'TimeoutError' ? 'MaintainX request timed out after 10 seconds.' : error.message,
-      endpoint: `${baseUrl.replace(/\\/$/, '')}/workorders/external/{externalId}`,
+      endpoint: `${baseUrl.replace(/\/+$/, '')}/workorders/external/{externalId}`,
       payload,
     };
   }
