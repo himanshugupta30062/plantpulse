@@ -1747,6 +1747,31 @@ export default function App() {
         {activeTab === 'validation' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
 
+            <section className="panel validation-welcome" aria-labelledby="validation-welcome-title">
+              <div className="quality-eyebrow">VALIDATION &amp; MAINTENANCE CONNECTION</div>
+              <h2 id="validation-welcome-title">Check PlantPulse and track maintenance transfers</h2>
+              <p className="validation-welcome-copy">
+                This page has two jobs: check how reliably the AI handles maintenance questions, and see whether confirmed work orders reach MaintainX. You do not need to run tests to report a machine issue.
+              </p>
+              <div className="validation-path">
+                <a href="#cmms-connection">
+                  <span className="validation-step">1</span>
+                  <span><strong>Maintenance connection</strong><small>See transfer results and open the linked MaintainX work order</small></span>
+                </a>
+                <a href="#ai-quality-checks">
+                  <span className="validation-step">2</span>
+                  <span><strong>AI quality checks</strong><small>Run built-in tests for procedures, safety examples and handovers</small></span>
+                </a>
+                <a href="#advanced-voice-tests">
+                  <span className="validation-step">3</span>
+                  <span><strong>Advanced voice tests</strong><small>Optional microphone and Gemini Live experiments</small></span>
+                </a>
+              </div>
+              <p className="validation-demo-note">
+                <strong>Prototype note:</strong> Sample plant records and demo CMMS entries are not live factory sensor readings. A transfer is confirmed only when an individual work order shows that the receiving system accepted it.
+              </p>
+            </section>
+
             <div className="panel" id="cmms-connection">
               <div className="panel-header">
                 <div>
@@ -1867,31 +1892,6 @@ export default function App() {
                 A configured API key or address does not guarantee a successful connection. Look for “Accepted by maintenance system” on an individual work order before treating the transfer as complete. Demo sandbox records stay inside this prototype and are not sent to a factory system.
               </p>
             </div>
-
-            <section className="panel validation-welcome" aria-labelledby="validation-welcome-title">
-              <div className="quality-eyebrow">VALIDATION &amp; MAINTENANCE CONNECTION</div>
-              <h2 id="validation-welcome-title">Check PlantPulse and track maintenance transfers</h2>
-              <p className="validation-welcome-copy">
-                This page has two jobs: check how reliably the AI handles maintenance questions, and see whether confirmed work orders reach MaintainX. You do not need to run tests to report a machine issue.
-              </p>
-              <div className="validation-path">
-                <a href="#cmms-connection">
-                  <span className="validation-step">1</span>
-                  <span><strong>Maintenance connection</strong><small>See transfer results and open the linked MaintainX work order</small></span>
-                </a>
-                <a href="#ai-quality-checks">
-                  <span className="validation-step">2</span>
-                  <span><strong>AI quality checks</strong><small>Run built-in tests for procedures, safety examples and handovers</small></span>
-                </a>
-                <a href="#advanced-voice-tests">
-                  <span className="validation-step">3</span>
-                  <span><strong>Advanced voice tests</strong><small>Optional microphone and Gemini Live experiments</small></span>
-                </a>
-              </div>
-              <p className="validation-demo-note">
-                <strong>Prototype note:</strong> Sample plant records and demo CMMS entries are not live factory sensor readings. A transfer is confirmed only when an individual work order shows that the receiving system accepted it.
-              </p>
-            </section>
 
             <div className="panel quality-panel" id="ai-quality-checks">
               <div className="quality-heading">
