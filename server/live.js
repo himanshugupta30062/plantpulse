@@ -15,7 +15,7 @@ export function buildLiveTokenRequest({ model = DEFAULT_LIVE_MODEL, now = Date.n
       model: safeModel.startsWith('models/') ? safeModel : `models/${safeModel}`,
       config: {
         responseModalities: ['TEXT'],
-        inputAudioTranscription: { mode: 'smart' }
+        inputAudioTranscription: {}
       }
     }
   };
