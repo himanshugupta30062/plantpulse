@@ -138,6 +138,7 @@ export default function App() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       const message = 'SpeechRecognition is not supported in this browser. Use Chrome or Edge for this benchmark.';
+      stopVoiceMeter();
       setVoiceBenchmarkError(message);
       setVoiceBenchmarkStatus('error');
       alert(message);
