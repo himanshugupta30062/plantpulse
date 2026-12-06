@@ -923,15 +923,38 @@ export default function App() {
         </section>
       )}
 
-      {/* KPI & Pilot Impact Strip (Slide 10 & 11) */}
-      <div className="kpi-strip">
-        <span>Machines Online: <strong style={{ color: 'var(--text)' }}>{plantState?.machines?.length || 5}/5</strong></span>
-        <span>Open Work Orders: <strong style={{ color: 'var(--status-warning)' }}>{plantState?.workOrders?.filter((w) => w.status !== 'completed').length || 0}</strong></span>
-        <span>Shift Handovers: <strong style={{ color: 'var(--status-success)' }}>{plantState?.handovers?.length || 0}</strong></span>
-        <span>Est. Time Saved: <strong style={{ color: 'var(--blue-bright)' }}>6 min / voice report</strong></span>
-      </div>
+      {/* Demo introduction */}
+      <section className="welcome-band" aria-labelledby="welcome-title">
+        <div className="welcome-copy">
+          <div className="eyebrow"><span className="eyebrow-dot" /> INDUSTRIAL OPERATIONS, MADE CONVERSATIONAL</div>
+          <h1 id="welcome-title">From machine signal to <span>resolved action.</span></h1>
+          <p>Ask in Hindi, Hinglish or English. PlantPulse finds the relevant SOP, explains the next step and keeps every maintenance action behind an operator approval.</p>
+          <div className="welcome-actions">
+            <button className="btn primary" onClick={() => { setActiveTab('live'); setInput('Machine 4 mein phir se abnormal vibration aa rahi hai.'); }}>
+              Try the live demo <Mic size={15} />
+            </button>
+            <button className="btn welcome-secondary" onClick={() => setActiveTab('machines')}>
+              Explore plant status <Cpu size={15} />
+            </button>
+          </div>
+        </div>
+        <div className="welcome-aside">
+          <div className="welcome-aside-label">THE PLANTPULSE WORKFLOW</div>
+          <div className="workflow-step"><span>01</span><div><strong>Listen</strong><small>Voice or text in your language</small></div></div>
+          <div className="workflow-step"><span>02</span><div><strong>Understand</strong><small>Machine context + grounded SOPs</small></div></div>
+          <div className="workflow-step"><span>03</span><div><strong>Act safely</strong><small>Human approval before write</small></div></div>
+        </div>
+      </section>
 
-      {/* 5-Screen Navigation (Slide 6 & 7) */}
+      {/* Live plant snapshot */}
+      <section className="kpi-strip" aria-label="Plant overview">
+        <div className="kpi-card"><span>Machines online</span><strong>{plantState?.machines?.length || 5}<small> / 5</small></strong><em>Plant availability snapshot</em></div>
+        <div className="kpi-card"><span>Open work orders</span><strong>{plantState?.workOrders?.filter((w) => w.status !== 'completed').length || 0}</strong><em>Awaiting maintenance action</em></div>
+        <div className="kpi-card"><span>Shift handovers</span><strong>{plantState?.handovers?.length || 0}</strong><em>Recorded shift summaries</em></div>
+        <div className="kpi-card"><span>Time saved estimate</span><strong>6<small> min</small></strong><em>Per voice report · illustrative</em></div>
+      </section>
+
+      {/* Workspace navigation */}
       <nav className="nav-tabs">
         {TABS.map((t) => {
           const Icon = t.icon;
