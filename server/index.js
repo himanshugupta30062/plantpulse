@@ -21,6 +21,44 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 8080;
 const liveTokenRequests = new Map();
+const agentTurnRequests = new Map();
+const AGENT_TURN_WINDOW_MS = 60 * 1000;
+const AGENT_TURN_LIMIT = 20;
+
+app.set('trust proxy', 1);
+
+function limitAgentTurns(req, res, next) {
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || 'unknown';
+  for (const [ip, record] of agentTurnRequests) {
+    if (now - record.startedAt >= AGENT_TURN_WINDOW_MS) agentTurnRequests.delete(ip);
+  }
+  if (agentTurnRequests.size > 2000) {
+    const oldestKey = agentTurnRequests.keys().next().value;
+    agentTurnRequests.delete(oldestKey);
+  }
+  let record = agentTurnRequests.get(key);
+  if (!record || now - record.startedAt >= AGENT_TURN_WINDOW_MS) {
+    record = { startedAt: now, count: 0 };
+    agentTurnRequests.set(key, record);
+  }
+  if (record.count >= AGENT_TURN_LIMIT) {
+    res.set('Retry-After', '60');
+    return res.status(429).json({
+      error: 'PlantPulse is receiving too many requests from this network. Please wait a minute and try again.',
+      code: 'AGENT_RATE_LIMITED',
+    });
+  }
+  record.count += 1;
+  return next();
+}
+
+// A public chat turn may create a pending proposal, but only an authenticated
+// administrator may submit a turn that attempts to resolve/execute it.
+function requireAdminForConfirmation(req, res, next) {
+  if (!req.body?.sessionContext?.confirmationId) return next();
+  return requireAuth(req, res, () => requireRole('admin')(req, res, next));
+}
 
 if (process.env.NODE_ENV !== 'production') {
   app.use(cors({ origin: ['http://localhost:5173', 'http://127.0.0.1:5173'] }));
@@ -66,7 +104,7 @@ app.get('/api/sops', (req, res) => {
   res.json({ sops });
 });
 
-app.post('/api/agent/turn', async (req, res) => {
+app.post('/api/agent/turn', limitAgentTurns, requireAdminForConfirmation, async (req, res) => {
   const t0 = performance.now();
   try {
     const { message, sessionContext } = req.body || {};
