@@ -21,12 +21,12 @@ Handover validation currently checks required fields on stored handover records.
 
 ## Authentication and access control
 
-PlantPulse uses Google Identity Services for sign-in and verifies every Google ID token on the server with `google-auth-library`. The OAuth Web Client ID is public configuration; set `GOOGLE_OAUTH_CLIENT_ID` on Cloud Run and configure the OAuth client with these **Authorized JavaScript origins**:
+PlantPulse is usable without signing in. Google Identity Services is an optional **Admin sign-in** entry for deployment administrators; the server verifies Google ID tokens with `google-auth-library`. The OAuth Web Client ID is public configuration; set `GOOGLE_OAUTH_CLIENT_ID` on Cloud Run and configure the OAuth client with these **Authorized JavaScript origins**:
 
 - `https://plantpulse-git-574018891058.me-central1.run.app`
 - `http://localhost:5173` (local Vite development)
 
-No redirect URI is required for the Google Identity Services button flow. Add the verified account emails to `PLANTPULSE_ADMIN_EMAILS` and `PLANTPULSE_OPERATOR_EMAILS` as comma-separated values. Admins inherit operator permissions. Signed-in accounts not on either list receive read-only `viewer` access. Keep these allowlists in Cloud Run configuration; do not commit personal email addresses. The browser keeps the Google ID token in memory only, so a page refresh requires signing in again. `/api/health` and the minimal sign-in configuration/session endpoints remain public; application APIs require a verified token.
+No redirect URI is required for the Google Identity Services button flow. Add the verified account emails to `PLANTPULSE_ADMIN_EMAILS` and `PLANTPULSE_OPERATOR_EMAILS` as comma-separated values. Only the email addresses in `PLANTPULSE_ADMIN_EMAILS` receive administrator permissions. Keep this allowlist in Cloud Run configuration; do not commit personal email addresses. The browser keeps the Google ID token in memory only, so a page refresh clears the optional admin session. Public users can view plant data, use SOP retrieval and chat with the agent without signing in. Admin sign-in is required for work-order creation approval, work-order status changes, handover acknowledgment, demo reset, and server-key testing. Voice sessions and agent analysis do not require sign-in.
 
 ## CMMS configuration
 
