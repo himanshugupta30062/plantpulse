@@ -34,17 +34,29 @@ jobs:
         with:
           project_id: ${{ vars.GCP_PROJECT_ID || 'plantpulse-ai-prototype-2026' }}
 
-      - name: Build and deploy to Cloud Run
+      - name: Verify the existing Cloud Run target
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID || 'plantpulse-ai-prototype-2026' }}
-          REGION: ${{ vars.CLOUD_RUN_REGION || 'asia-south1' }}
+          REGION: ${{ vars.CLOUD_RUN_REGION || 'me-central1' }}
+          SERVICE_NAME: ${{ vars.CLOUD_RUN_SERVICE || 'plantpulse-git' }}
         run: |
-          gcloud run deploy plantpulse \
+          gcloud run services describe "$SERVICE_NAME" \
+            --project "$PROJECT_ID" \
+            --region "$REGION" \
+            --format='value(metadata.name)'
+
+      - name: Build and deploy to the existing Cloud Run service
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID || 'plantpulse-ai-prototype-2026' }}
+          REGION: ${{ vars.CLOUD_RUN_REGION || 'me-central1' }}
+          SERVICE_NAME: ${{ vars.CLOUD_RUN_SERVICE || 'plantpulse-git' }}
+        run: |
+          gcloud run deploy "$SERVICE_NAME" \
             --source . \
             --project "$PROJECT_ID" \
             --region "$REGION" \
             --platform managed \
             --allow-unauthenticated \
-            --update-env-vars NODE_ENV=production \
+            --update-env-vars NODE_ENV=production,GEMINI_LIVE_MODEL=gemini-3.5-transcribe-live \
             --update-secrets GEMINI_API_KEY=gemini-api-key:latest \
             --quiet
