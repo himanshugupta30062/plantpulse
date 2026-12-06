@@ -5,18 +5,12 @@ import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
 import { toolExecutors, findDuplicateWorkOrder } from './tools.js';
 import { syncWorkOrderToCmms, persistCmmsSync } from './cmms.js';
 import { retrieveSopsVector } from './rag.js';
+import { extractMachineNumber } from './machineResolver.js';
 
 // One-time, server-side confirmation tokens. Client payloads never define action details.
 const pendingConfirmations = new Map();
 const CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 
-function extractMachineNumber(text) {
-  const match = (text || '').match(/(?:machine|मशीन)\s*(?:(?:number|no\.?|नंबर|क्रमांक)\s*)?([0-9०-९]+)|m[-\s]?([0-9०-९]+)/i);
-  const rawNumber = match?.[1] || match?.[2];
-  if (!rawNumber) return null;
-  const normalized = rawNumber.replace(/[०-९]/g, (digit) => String('०१२३४५६७८९'.indexOf(digit)));
-  return Number.parseInt(normalized, 10);
-}
 
 function readConfirmationEntry(confirmationId) {
   if (typeof confirmationId !== 'string' || !confirmationId) return null;
