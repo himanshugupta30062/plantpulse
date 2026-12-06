@@ -126,7 +126,9 @@ export async function executePendingAction(pendingAction) {
   appendAudit(db, {
     type: 'cmms',
     action: 'cmms_sync',
-    detail: cmmsSync.synced\n      ? `External CMMS accepted ${woRes.workOrder.id} at ${cmmsSync.endpoint} (HTTP ${cmmsSync.statusCode}).`\n      : `External CMMS sync not completed for ${woRes.workOrder.id}: ${cmmsSync.message || cmmsSync.error || 'No external endpoint configured'}.`,
+    detail: cmmsSync.synced
+      ? `External CMMS accepted ${woRes.workOrder.id} at ${cmmsSync.endpoint} (HTTP ${cmmsSync.statusCode}).`
+      : `External CMMS sync not completed for ${woRes.workOrder.id}: ${cmmsSync.message || cmmsSync.error || 'No external endpoint configured'}.`,
     txnId: woRes.txnId,
   });
   writeDb(db);
