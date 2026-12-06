@@ -74,6 +74,7 @@ export default function App() {
   const [speechLang, setSpeechLang] = useState('en-IN');
   const [sopFilter, setSopFilter] = useState('');
   const [handoverActionStatus, setHandoverActionStatus] = useState({});
+  const [activityFilter, setActivityFilter] = useState('all');
   const [selectedMachineId, setSelectedMachineId] = useState('M-04');
   const [evalReport, setEvalReport] = useState(null);
   const [cmmsConfig, setCmmsConfig] = useState({ configured: false, url: '' });
@@ -1562,72 +1563,163 @@ export default function App() {
                 {!(plantState?.incidents || []).some((inc) => inc.status !== 'resolved') && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No open machine issues in the current records.</p>}
               </div>
             </div>
-            <p style={{ color: 'var(--text-muted)', fontSize: 11 }}>Demo handover records. Acknowledging means your shift has received the update; it does not resolve a fault or complete a work order.</p>
-          </div>
-        )}
-
-        {/* SCREEN 5: AI ACTIVITY LOG */}
-        {activeTab === 'activity' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2>Activity History</h2>
-                  <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
-                    See the important steps PlantPulse recorded while handling machine reports and maintenance work.
-                  </p>
-                </div>
-                <span className="pill">{plantState?.auditLog?.length || 0} recorded events</span>
-              </div>
-              <details className="context-card" style={{ marginBottom: 12 }}>
-                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>What do these labels mean?</summary>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 10 }}>
-                  <div><span className="badge in_progress">AI check</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>PlantPulse checked information.</p></div>
-                  <div><span className="badge critical">Safety alert</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>A possible safety concern was raised.</p></div>
-                  <div><span className="badge operational">Record updated</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>A maintenance record changed.</p></div>
-                  <div><span className="badge warning">Protection</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>An action was paused or clarification requested.</p></div>
-                </div>
-              </details>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {plantState?.auditLog?.map((act) => {
-                  const kind = act.type === 'safety' ? 'Safety alert' : act.type === 'write' ? 'Record updated' : act.type === 'guardrail' ? 'Protection check' : act.type === 'system' ? 'System event' : 'AI activity';
-                  const badgeClass = act.type === 'safety' ? 'critical' : act.type === 'write' ? 'operational' : act.type === 'guardrail' ? 'warning' : 'in_progress';
-                  const readableAction = String(act.action || 'Activity').replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-                  return (
-                    <div key={act.id} className="context-card" style={{ marginBottom: 0 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-                            <span className={`badge ${badgeClass}`}>{kind}</span>
-                            <strong>{readableAction}</strong>
-                          </div>
-                          <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>{act.detail}</p>
-                          {act.sources?.length > 0 && (
-                            <details style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 7 }}>
-                              <summary style={{ cursor: 'pointer' }}>View reference material</summary>
-                              <div style={{ marginTop: 4 }}>{act.sources.join(', ')}</div>
-                            </details>
-                          )}
-                        </div>
-                        <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-muted)', minWidth: 120 }}>
-                          <div>{new Date(act.timestamp).toLocaleString()}</div>
-                          <details style={{ marginTop: 6, textAlign: 'right' }}>
-                            <summary style={{ cursor: 'pointer' }}>Technical reference</summary>
-                            <code style={{ fontSize: 11, overflowWrap: 'anywhere' }}>{act.txnId || 'No transaction ID'}</code>
-                          </details>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-                {!plantState?.auditLog?.length && (
-                  <div className="context-card">
-                    <strong>No activity recorded yet</strong>
-                    <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5 }}>When you ask PlantPulse to inspect a fault, check a procedure, raise a safety alert or create a work order, the event will appear here.</p>
+            <p style={{ color: 'var(--text-muted)', fontSize: 11 }}>Demo handover records. Acknowledging means your shift has received the update; it does not resolve a fa        {/* SCREEN 5: ACTIVITY HISTORY */}
+        {activeTab === 'activity' && (() => {
+          const events = plantState?.auditLog || [];
+          const getCategory = (act) => {
+            if (act.type === 'safety' || act.type === 'guardrail') return 'safety';
+            if (act.type === 'write') return 'maintenance';
+            return 'system';
+          };
+          const categoryLabel = (category) => category === 'safety'
+            ? 'Safety'
+            : category === 'maintenance'
+              ? 'Maintenance'
+              : 'AI & system';
+          const visibleEvents = events.filter((act) => activityFilter === 'all' || getCategory(act) === activityFilter);
+          const eventTitle = (act) => {
+            if (act.type === 'safety') return 'Safety concern identified';
+            if (act.type === 'guardrail') return 'Action paused for a safety check';
+            if (act.type === 'write') return 'Maintenance record updated';
+            if (act.type === 'system' && /initializ|runtime|startup/i.test(String(act.action || ''))) return 'PlantPulse started';
+            if (act.type === 'system') return 'System update';
+            return String(act.action || 'PlantPulse checked a request').replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+          };
+          const eventMeaning = (act) => {
+            if (act.type === 'safety') return 'PlantPulse detected a possible safety risk. Review the details before anyone proceeds with the task.';
+            if (act.type === 'guardrail') return 'PlantPulse held back an action because a safety rule, missing detail or confirmation requirement needs attention.';
+            if (act.type === 'write') return 'A maintenance record was created or changed. Check the linked work order for its current status.';
+            if (act.type === 'system' && /initializ|runtime|startup/i.test(String(act.action || ''))) return 'The demo environment loaded its sample machines, procedures and shift information. This is a system-start event, not a maintenance action.';
+            if (act.type === 'system') return 'PlantPulse recorded a system-level event.';
+            return 'PlantPulse processed a machine report or checked information to prepare its response.';
+          };
+          const eventAction = (act) => {
+            if (act.type === 'safety') return 'Safety review needed';
+            if (act.type === 'guardrail') return 'No maintenance action was carried out';
+            if (act.type === 'write') return 'A maintenance record was changed';
+            if (act.type === 'system' && /initializ|runtime|startup/i.test(String(act.action || ''))) return 'Demo data loaded';
+            return 'Information processed; see event details';
+          };
+          const counts = {
+            all: events.length,
+            maintenance: events.filter((act) => getCategory(act) === 'maintenance').length,
+            safety: events.filter((act) => getCategory(act) === 'safety').length,
+            system: events.filter((act) => getCategory(act) === 'system').length,
+          };
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="panel">
+                <div className="panel-header">
+                  <div>
+                    <h2>Activity History</h2>
+                    <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.55 }}>
+                      A timeline of what PlantPulse checked, which safety concerns it raised and which maintenance records changed.
+                    </p>
                   </div>
-                )}
+                  <span className="pill">{events.length} {events.length === 1 ? 'event' : 'events'}</span>
+                </div>
+
+                <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', marginBottom: 14 }}>
+                  <div className="context-card">
+                    <div className="context-label">All events</div>
+                    <div style={{ fontSize: 25, fontWeight: 800 }}>{counts.all}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Everything recorded</div>
+                  </div>
+                  <div className="context-card">
+                    <div className="context-label">Maintenance changes</div>
+                    <div style={{ fontSize: 25, fontWeight: 800 }}>{counts.maintenance}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Records created or changed</div>
+                  </div>
+                  <div className="context-card">
+                    <div className="context-label">Safety checks</div>
+                    <div style={{ fontSize: 25, fontWeight: 800 }}>{counts.safety}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Warnings or actions held</div>
+                  </div>
+                  <div className="context-card">
+                    <div className="context-label">AI & system events</div>
+                    <div style={{ fontSize: 25, fontWeight: 800 }}>{counts.system}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Processing and system updates</div>
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: 12 }}>
+                  <strong style={{ fontSize: 13 }}>Show</strong>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    {[
+                      ['all', 'All activity'],
+                      ['maintenance', 'Maintenance'],
+                      ['safety', 'Safety'],
+                      ['system', 'AI & system'],
+                    ].map(([value, label]) => (
+                      <button key={value} className={activityFilter === value ? 'btn primary' : 'btn'} onClick={() => setActivityFilter(value)}>
+                        {label} ({counts[value]})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {visibleEvents.map((act) => {
+                    const category = getCategory(act);
+                    const kind = categoryLabel(category);
+                    const badgeClass = category === 'safety' ? 'warning' : category === 'maintenance' ? 'operational' : 'in_progress';
+                    const timestamp = act.timestamp ? new Date(act.timestamp) : null;
+                    return (
+                      <article key={act.id} className="context-card" style={{ marginBottom: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 7 }}>
+                              <span className={`badge ${badgeClass}`}>{kind}</span>
+                              <strong>{eventTitle(act)}</strong>
+                            </div>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }}>WHAT HAPPENED</div>
+                            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>{act.detail || 'No additional description was recorded.'}</p>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginTop: 10, marginBottom: 4 }}>WHY IT MATTERS</div>
+                            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>{eventMeaning(act)}</p>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginTop: 10, marginBottom: 4 }}>RESULT</div>
+                            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>{eventAction(act)}</p>
+                            {act.sources?.length > 0 && (
+                              <details style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 9 }}>
+                                <summary style={{ cursor: 'pointer' }}>View procedures and reference material</summary>
+                                <div style={{ marginTop: 5 }}>{act.sources.join(', ')}</div>
+                              </details>
+                            )}
+                          </div>
+                          <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-muted)', minWidth: 145 }}>
+                            <div>{timestamp && !Number.isNaN(timestamp.getTime()) ? timestamp.toLocaleString() : 'Time not recorded'}</div>
+                            <details style={{ marginTop: 7, textAlign: 'right' }}>
+                              <summary style={{ cursor: 'pointer' }}>Technical details</summary>
+                              <div style={{ marginTop: 5, overflowWrap: 'anywhere' }}>
+                                <div>Event: {act.id || '—'}</div>
+                                <div>Action: {act.action || '—'}</div>
+                                <code style={{ fontSize: 11 }}>{act.txnId || 'No transaction ID'}</code>
+                              </div>
+                            </details>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                  {visibleEvents.length === 0 && (
+                    <div className="context-card">
+                      <strong>{events.length ? 'No events in this category yet' : 'No activity recorded yet'}</strong>
+                      <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5 }}>
+                        {events.length
+                          ? 'Choose another filter to see the activity that has been recorded.'
+                          : 'When you report a machine issue, ask PlantPulse to check a procedure, raise a safety concern or create a work order, the event will appear here.'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 12 }}>
+                  This is a record of events captured by the prototype, not a live machine-sensor feed. A maintenance event means a record changed; it does not by itself mean the repair is complete.
+                </p>
               </div>
-              <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 12 }}>Transaction IDs are technical references for troubleshooting. You can ignore them during normal use.</p>
+            </div>
+          );
+        })()}
+
+ormal use.</p>
             </div>
           </div>
         )}
