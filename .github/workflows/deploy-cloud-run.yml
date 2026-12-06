@@ -75,5 +75,5 @@ jobs:
             --platform managed \
             --allow-unauthenticated \
             --update-env-vars NODE_ENV=production,GEMINI_LIVE_MODEL=gemini-3.5-transcribe-live,CMMS_PROVIDER=maintainx \
-            --update-secrets GEMINI_API_KEY=gemini-api-key:latest,CMMS_API_KEY=MAINTAINX_API_KEY:latest \
+            --update-secrets GEMINI_API_KEY=GEMINI_API_KEY:latest,CMMS_API_KEY=MAINTAINX_API_KEY:latest \
             --quiet
