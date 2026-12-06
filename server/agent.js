@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import { performance } from 'perf_hooks';
 import { GoogleGenAI, Type } from '@google/genai';
 import { randomUUID } from 'node:crypto';
@@ -7,65 +6,49 @@ import { toolExecutors, findDuplicateWorkOrder } from './tools.js';
 import { syncWorkOrderToCmms } from './cmms.js';
 import { retrieveSopsVector } from './rag.js';
 
-// Server-side store for pending confirmations (never trust client-supplied pendingAction payloads)
+// One-time, server-side confirmation tokens. Client payloads never define action details.
 const pendingConfirmations = new Map();
+const CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 
-export function registerPendingConfirmation(action) {
-  if (!action) return null;
-  const confirmationId = crypto.randomUUID();
-  pendingConfirmations.set(confirmationId, { ...action, createdAt: Date.now() });
-  return { confirmationId, ...action };
-}
-
-export function getPendingConfirmation(confirmationId) {
-  return confirmationId ? pendingConfirmations.get(confirmationId) || null : null;
-}
-
-export function consumePendingConfirmation(confirmationId) {
-  const entry = getPendingConfirmation(confirmationId);
-  if (entry) pendingConfirmations.delete(confirmationId);
+function readConfirmationEntry(confirmationId) {
+  if (typeof confirmationId !== 'string' || !confirmationId) return null;
+  const entry = pendingConfirmations.get(confirmationId);
+  if (!entry) return null;
+  if (Date.now() - entry.createdAt > CONFIRMATION_TTL_MS) {
+    pendingConfirmations.delete(confirmationId);
+    return null;
+  }
   return entry;
 }
 
-export function updatePendingConfirmation(confirmationId, patch) {
-  const existing = getPendingConfirmation(confirmationId);
-  if (!existing) return null;
-  const updated = { ...existing, ...patch };
-  pendingConfirmations.set(confirmationId, updated);
-  return { confirmationId, ...updated };
-}
-
-const pendingConfirmations = new Map();
-
-function issueConfirmation(result) {
-  if (!result?.pendingAction) return result;
+export function registerPendingConfirmation(action) {
+  if (!action) return null;
   const confirmationId = randomUUID();
   pendingConfirmations.set(confirmationId, {
-    action: structuredClone(result.pendingAction),
+    action: structuredClone(action),
     createdAt: Date.now(),
   });
-  result.pendingAction = { ...result.pendingAction, confirmationId };
-  return result;
+  return { ...action, confirmationId };
 }
 
-function trustedSessionContext(sessionContext = {}) {
-  const confirmationId = sessionContext.pendingAction?.confirmationId;
-  const stored = confirmationId ? pendingConfirmations.get(confirmationId) : null;
-  if (stored) pendingConfirmations.delete(confirmationId);
-  const validStored = stored && Date.now() - stored.createdAt <= 5 * 60 * 1000 ? stored : null;
-  return {
-    ...sessionContext,
-    pendingAction: validStored ? structuredClone(validStored.action) : null,
-  };
+export function getPendingConfirmation(confirmationId) {
+  const entry = readConfirmationEntry(confirmationId);
+  return entry ? structuredClone(entry.action) : null;
 }
 
 export function consumePendingConfirmation(confirmationId) {
-  if (!confirmationId || typeof confirmationId !== 'string') return null;
-  const stored = pendingConfirmations.get(confirmationId);
-  if (!stored) return null;
+  const entry = readConfirmationEntry(confirmationId);
+  if (!entry) return null;
   pendingConfirmations.delete(confirmationId);
-  if (Date.now() - stored.createdAt > 5 * 60 * 1000) return null;
-  return stored.action;
+  return structuredClone(entry.action);
+}
+
+export function updatePendingConfirmation(confirmationId, patch) {
+  const entry = readConfirmationEntry(confirmationId);
+  if (!entry) return null;
+  const action = { ...entry.action, ...patch };
+  pendingConfirmations.set(confirmationId, { ...entry, action });
+  return { ...structuredClone(action), confirmationId };
 }
 
 const SAFETY_KEYWORDS = [
@@ -385,7 +368,7 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
   }
 
   if (!apiKey) {
-    return issueConfirmation(runDeterministicAgent({ message, sessionContext }));
+    return runDeterministicAgent({ message, sessionContext });
   }
 
   try {
@@ -545,6 +528,6 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
     };
   } catch (err) {
     console.error('Gemini API error, falling back to demo mode:', err.message);
-    return issueConfirmation(runDeterministicAgent({ message, sessionContext }));
+    return runDeterministicAgent({ message, sessionContext });
   }
 }
