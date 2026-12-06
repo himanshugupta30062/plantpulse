@@ -1067,24 +1067,24 @@ export default function App() {
                 {messages.map((m, idx) => (
                   <div key={idx} className={`msg-bubble ${m.role}`}>
                     <div className="msg-role">
-                      {m.role === 'operator' ? 'Operator' : m.role === 'safety' ? 'Safety Guardrail' : 'PlantPulse'}
+                      {m.role === 'operator' ? 'Operator' : m.role === 'safety' ? 'Safety notice' : 'PlantPulse'}
                       {m.mode ? ` • ${m.mode}` : ''}
                       {m.txnId ? ` • ${m.txnId}` : ''}
                     </div>
                     <div>{m.text}</div>
                   </div>
                 ))}
-                {loading && <div className="msg-bubble agent">Thinking &amp; checking SOPs...</div>}
+                {loading && <div className="msg-bubble agent">Checking maintenance instructions...</div>}
                 <div ref={chatEndRef} />
               </div>
 
               {pendingAction && (
                 <div className="confirm-box">
                   <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--status-warning-text)' }}>
-                    Operator confirmation — review before creating a work order
+                    Please review this maintenance task
                   </div>
                   <div style={{ fontSize: 13, marginBottom: 10 }}>
-                    Create Incident &amp; Work Order for <strong>{pendingAction.machineName}</strong>: &ldquo;{pendingAction.symptom}&rdquo; (Ref: {pendingAction.sopRef}) and notify Shift B?
+                    Create a maintenance task for <strong>{pendingAction.machineName}</strong>: &ldquo;{pendingAction.symptom}&rdquo; and notify the next shift?
                   </div>
                   <div style={{ display: 'flex', gap: 10 }}>
                     <button className="btn success" onClick={() => handleConfirmation(true)}>
@@ -1224,7 +1224,7 @@ export default function App() {
 
               <div className="context-card" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
                 <div className="context-label" style={{ color: 'var(--status-danger-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <ShieldAlert size={14} /> Active Safety Guardrails
+                  <ShieldAlert size={14} /> Safety protections
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                   • You confirm before a maintenance task is created<br />
@@ -1528,7 +1528,7 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>AI Activity Log</h2>
+                  <h2>Activity History</h2>
                   <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
                     See the important steps PlantPulse recorded while handling machine reports and maintenance work.
                   </p>
