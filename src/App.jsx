@@ -42,7 +42,8 @@ export default function App() {
   const [authConfig, setAuthConfig] = useState(null);
   const [authUser, setAuthUser] = useState(null);
   const [authToken, setAuthToken] = useState('');
-  const [authLoading, setAuthLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [showAdminSignIn, setShowAdminSignIn] = useState(false);
   const [authError, setAuthError] = useState('');
   const googleButtonRef = useRef(null);
   const [theme, setTheme] = useState(() => {
@@ -102,7 +103,6 @@ export default function App() {
   }
 
   async function refreshState() {
-    if (!authToken) return;
     try {
       const res = await apiFetch('/api/state');
       const data = await res.json();
@@ -189,7 +189,6 @@ export default function App() {
   }, [authConfig?.clientId, authConfig?.enabled, theme]);
 
   useEffect(() => {
-    if (!authToken) return;
     refreshState();
     apiFetch('/api/cmms/config').then((r) => r.json()).then(setCmmsConfig).catch(() => {});
   }, [authToken]);
@@ -854,25 +853,6 @@ export default function App() {
     setMessages([{ role: 'agent', text: 'You have signed out of PlantPulse.' }]);
   }
 
-  if (authLoading) {
-    return <div className="auth-shell"><div className="auth-card"><div className="brand-logo">PP</div><h1>PlantPulse</h1><p>Preparing secure sign-in…</p></div></div>;
-  }
-
-  if (!authUser || !authToken) {
-    return (
-      <div className="auth-shell">
-        <div className="auth-card">
-          <div className="brand-logo">PP</div>
-          <h1>Sign in to PlantPulse</h1>
-          <p>Use your authorised Google account to access plant operations and shift intelligence.</p>
-          {authConfig?.enabled ? <div ref={googleButtonRef} className="google-signin-button" /> : <div className="auth-notice">Google Sign-In is not configured yet. Set GOOGLE_OAUTH_CLIENT_ID on the PlantPulse Cloud Run service.</div>}
-          {authError && <div className="auth-error" role="alert">{authError}</div>}
-          <small>Access is role-controlled. Only approved operators and administrators can perform actions.</small>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="app-shell">
       {/* Top Header */}
@@ -904,20 +884,44 @@ export default function App() {
               <option value="system">System</option>
             </select>
           </label>
-          <span className="pill" title={authUser.email}>{authUser.name} · {authUser.role}</span>
-          <button className="btn" onClick={signOut}>Sign out</button>
+          {authUser && authToken ? (
+            <>
+              <span className="pill" title={authUser.email}>{authUser.name} · {authUser.role}</span>
+              <button className="btn" onClick={signOut}>Admin sign out</button>
+            </>
+          ) : (
+            <button className="btn" onClick={() => setShowAdminSignIn((value) => !value)}>
+              <KeyRound size={15} /> Admin sign-in
+            </button>
+          )}
           <button className="btn" onClick={() => setVoiceOutput((v) => !v)} title="Toggle Voice Playback">
             {voiceOutput ? <Volume2 size={15} /> : <VolumeX size={15} />}
             {voiceOutput ? 'Voice On' : 'Muted'}
           </button>
-          <button className="btn" onClick={testGeminiKey} title="Test server GEMINI_API_KEY">
-            <KeyRound size={15} /> {keyStatus ? (keyStatus.valid ? 'Key Active' : 'Key Error') : 'Test Server Key'}
-          </button>
-          <button className="btn" onClick={handleResetDemo}>
-            <RotateCcw size={15} /> Reset Demo
-          </button>
+          {authUser?.role === 'admin' && <>
+            <button className="btn" onClick={testGeminiKey} title="Test server GEMINI_API_KEY">
+              <KeyRound size={15} /> {keyStatus ? (keyStatus.valid ? 'Key Active' : 'Key Error') : 'Test Server Key'}
+            </button>
+            <button className="btn" onClick={handleResetDemo}>
+              <RotateCcw size={15} /> Reset Demo
+            </button>
+          </>}
         </div>
       </header>
+
+      {showAdminSignIn && !authUser && (
+        <section className="panel" style={{ margin: '12px 24px', maxWidth: 420, marginLeft: 'auto' }}>
+          <div className="panel-header">
+            <strong>Administrator access</strong>
+            <button className="btn" onClick={() => { setShowAdminSignIn(false); setAuthError(''); }}>Close</button>
+          </div>
+          <p className="muted">PlantPulse is available without an account. Sign in only if you administer this deployment.</p>
+          {authConfig?.enabled
+            ? <div ref={googleButtonRef} className="google-signin-button" />
+            : <div className="auth-notice">Admin sign-in is not configured. Set GOOGLE_OAUTH_CLIENT_ID on Cloud Run.</div>}
+          {authError && <div className="auth-error" role="alert">{authError}</div>}
+        </section>
+      )}
 
       {/* KPI & Pilot Impact Strip (Slide 10 & 11) */}
       <div className="kpi-strip">
@@ -987,14 +991,20 @@ export default function App() {
                   <div style={{ fontSize: 13, marginBottom: 10 }}>
                     Create Incident &amp; Work Order for <strong>{pendingAction.machineName}</strong>: &ldquo;{pendingAction.symptom}&rdquo; (Ref: {pendingAction.sopRef}) and notify Shift B?
                   </div>
-                  <div style={{ display: 'flex', gap: 10 }}>
-                    <button className="btn success" onClick={() => handleConfirmation(true)}>
-                      <CheckCircle2 size={15} /> Approve &amp; Execute
-                    </button>
-                    <button className="btn danger" onClick={() => handleConfirmation(false)}>
-                      <XCircle size={15} /> Cancel
-                    </button>
-                  </div>
+                  {authUser?.role === 'admin' ? (
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <button className="btn success" onClick={() => handleConfirmation(true)}>
+                        <CheckCircle2 size={15} /> Approve &amp; Execute
+                      </button>
+                      <button className="btn danger" onClick={() => handleConfirmation(false)}>
+                        <XCircle size={15} /> Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="auth-notice">
+                      Admin approval is required to create a work order. <button className="btn" onClick={() => setShowAdminSignIn(true)}>Admin sign-in</button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1216,7 +1226,7 @@ export default function App() {
                       <td><span className={`badge ${wo.status}`}>{wo.status.replace('_', ' ')}</span></td>
                       <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{wo.txnId}</td>
                       <td>
-                        <button className="btn" onClick={() => toggleWorkOrderStatus(wo)}>
+                        <button className="btn" onClick={() => toggleWorkOrderStatus(wo)} disabled={authUser?.role !== 'admin'}>
                           {wo.status === 'completed' ? 'Reopen' : 'Mark Done'}
                         </button>
                       </td>
