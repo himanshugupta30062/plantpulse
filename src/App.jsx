@@ -906,20 +906,19 @@ export default function App() {
           <div className="brand-logo">PP</div>
           <div>
             <div className="brand-title">PlantPulse</div>
-            <div className="brand-sub">Voice-powered Industrial Knowledge &amp; Shift Operations Agent</div>
+            <div className="brand-sub">Machine support and shift handovers, by voice or text</div>
           </div>
         </div>
 
         <div className="topbar-meta">
           <span className="pill live">
-            ● {activeMachine ? activeMachine.name : 'Machine 4'} | Connected
+            Selected machine: {activeMachine ? activeMachine.name : 'Machine 4'}
           </span>
-          <span className="pill" title={latencyBreakdown ? `RAG: ${latencyBreakdown.ragMs}ms | Gemini: ${latencyBreakdown.geminiMs}ms | Server: ${latencyBreakdown.serverMs}ms` : ''}>
-            Latency: {latencyMs !== null ? `${latencyMs} ms` : '-- ms'}
-            {latencyBreakdown?.ragMs !== null && latencyBreakdown?.ragMs !== undefined ? ` (RAG ${latencyBreakdown.ragMs}ms)` : ''}
-          </span>
+          {latencyMs !== null && <span className="pill" title={latencyBreakdown ? `Procedure search: ${latencyBreakdown.ragMs}ms | AI response: ${latencyBreakdown.geminiMs}ms | Server: ${latencyBreakdown.serverMs}ms` : 'Measured response time for the latest request'}>
+            Response time: {latencyMs} ms
+          </span>}
           <span className={`pill ${plantState?.geminiConfigured ? 'live' : 'warn'}`}>
-            {plantState?.geminiConfigured ? 'Gemini 2.5 Flash Live' : 'Demo Mode (Offline RAG)'}
+            {plantState?.geminiConfigured ? 'AI service configured' : 'Demo mode · saved procedures'}
           </span>
           <label className="theme-control" title="Choose appearance">
             <span className="sr-only">Appearance</span>
@@ -971,32 +970,33 @@ export default function App() {
       {/* Demo introduction */}
       <section className="welcome-band" aria-labelledby="welcome-title">
         <div className="welcome-copy">
-          <div className="eyebrow"><span className="eyebrow-dot" /> INDUSTRIAL OPERATIONS, MADE CONVERSATIONAL</div>
-          <h1 id="welcome-title">From machine signal to <span>resolved action.</span></h1>
-          <p>Ask in Hindi, Hinglish or English. PlantPulse finds the relevant SOP, explains the next step and keeps every maintenance action behind an operator approval.</p>
+          <div className="eyebrow"><span className="eyebrow-dot" /> YOUR MACHINE SUPPORT ASSISTANT</div>
+          <h1 id="welcome-title">Report a machine issue. <span>Know the next step.</span></h1>
+          <p>Describe a machine problem in Hindi, Hinglish or English. PlantPulse checks the available approved maintenance instructions, explains a suggested next step and asks you before creating a work order.</p>
           <div className="welcome-actions">
             <button className="btn primary" onClick={() => { setActiveTab('live'); setInput('Machine 4 mein phir se abnormal vibration aa rahi hai.'); }}>
-              Try the live demo <Mic size={15} />
+              Try a sample report <Mic size={15} />
             </button>
             <button className="btn welcome-secondary" onClick={() => setActiveTab('machines')}>
-              Explore plant status <Cpu size={15} />
+              Explore demo machines <Cpu size={15} />
             </button>
           </div>
         </div>
         <div className="welcome-aside">
-          <div className="welcome-aside-label">THE PLANTPULSE WORKFLOW</div>
-          <div className="workflow-step"><span>01</span><div><strong>Listen</strong><small>Voice or text in your language</small></div></div>
-          <div className="workflow-step"><span>02</span><div><strong>Understand</strong><small>Machine context + grounded SOPs</small></div></div>
-          <div className="workflow-step"><span>03</span><div><strong>Act safely</strong><small>Human approval before write</small></div></div>
+          <div className="welcome-aside-label">HOW IT WORKS</div>
+          <div className="workflow-step"><span>01</span><div><strong>Describe</strong><small>Speak or type the machine problem</small></div></div>
+          <div className="workflow-step"><span>02</span><div><strong>Check</strong><small>Find relevant approved instructions</small></div></div>
+          <div className="workflow-step"><span>03</span><div><strong>Review</strong><small>You approve before a work order is created</small></div></div>
         </div>
       </section>
 
       {/* Live plant snapshot */}
+      <div className="context-card" style={{ marginTop: 14, marginBottom: 10 }}><strong>Demo workspace</strong><p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>The machines, statuses and work records below are sample data. They are not connected to live factory sensors or equipment.</p></div>
       <section className="kpi-strip" aria-label="Plant overview">
-        <div className="kpi-card"><span>Machines online</span><strong>{plantState?.machines?.length || 5}<small> / 5</small></strong><em>Plant availability snapshot</em></div>
-        <div className="kpi-card"><span>Open work orders</span><strong>{plantState?.workOrders?.filter((w) => w.status !== 'completed').length || 0}</strong><em>Awaiting maintenance action</em></div>
-        <div className="kpi-card"><span>Shift handovers</span><strong>{plantState?.handovers?.length || 0}</strong><em>Recorded shift summaries</em></div>
-        <div className="kpi-card"><span>Time saved estimate</span><strong>6<small> min</small></strong><em>Per voice report · illustrative</em></div>
+        <div className="kpi-card"><span>Machines in demo plant</span><strong>{plantState?.machines?.length ?? '—'}</strong><em>Registered sample machine records</em></div>
+        <div className="kpi-card"><span>Open work orders</span><strong>{plantState?.workOrders?.filter((w) => !['completed', 'closed'].includes(String(w.status).toLowerCase())).length ?? '—'}</strong><em>Tasks not recorded as complete</em></div>
+        <div className="kpi-card"><span>Shift handovers</span><strong>{plantState?.handovers?.length ?? '—'}</strong><em>Recorded sample shift briefings</em></div>
+        <div className="kpi-card"><span>Potential time saved</span><strong>6<small> min</small></strong><em>Illustrative assumption · not measured</em></div>
       </section>
 
       {/* Workspace navigation */}
@@ -1565,7 +1565,11 @@ export default function App() {
                 {!(plantState?.incidents || []).some((inc) => inc.status !== 'resolved') && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No open machine issues in the current records.</p>}
               </div>
             </div>
-            <p style={{ color: 'var(--text-muted)', fontSize: 11 }}>Demo handover records. Acknowledging means your shift has received the update; it does not resolve a fa        {/* SCREEN 5: ACTIVITY HISTORY */}
+            <p style={{ color: 'var(--text-muted)', fontSize: 11 }}>Demo handover records. Acknowledging means your shift has received the update; it does not resolve a fault or mean the machine is safe to return to normal use.</p>
+          </div>
+        )}
+
+        {/* SCREEN 5: ACTIVITY HISTORY */}
         {activeTab === 'activity' && (() => {
           const events = plantState?.auditLog || [];
           const getCategory = (act) => {
@@ -1721,11 +1725,6 @@ export default function App() {
             </div>
           );
         })()}
-
-ormal use.</p>
-            </div>
-          </div>
-        )}
 
         {/* SCREEN 6: VALIDATION & CMMS */}
         {activeTab === 'validation' && (
