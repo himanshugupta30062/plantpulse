@@ -15,6 +15,7 @@ import {
 import { getCmmsConfig } from './cmms.js';
 import { runValidationSuite } from './eval.js';
 import { createEphemeralLiveToken } from './live.js';
+import { getAuthConfig, verifyGoogleCredential, requireAuth, requireRole } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -35,6 +36,24 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+app.get('/api/auth/config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(getAuthConfig());
+});
+
+app.post('/api/auth/session', async (req, res) => {
+  try {
+    const user = await verifyGoogleCredential(req.body?.credential);
+    res.set('Cache-Control', 'no-store');
+    res.json({ user });
+  } catch (error) {
+    res.status(error.statusCode || 401).json({ error: error.message || 'Google sign-in failed.' });
+  }
+});
+
+// All application APIs below this point require a verified Google ID token.
+app.use('/api', requireAuth);
+
 app.get('/api/state', (req, res) => {
   const db = readDb();
   res.json({
@@ -50,7 +69,7 @@ app.get('/api/sops', (req, res) => {
   res.json({ sops });
 });
 
-app.post('/api/agent/turn', async (req, res) => {
+app.post('/api/agent/turn', requireRole('operator', 'admin'), async (req, res) => {
   const t0 = performance.now();
   try {
     const { message, sessionContext } = req.body || {};
@@ -68,7 +87,7 @@ app.post('/api/agent/turn', async (req, res) => {
   }
 });
 
-app.post('/api/agent/confirm', async (req, res) => {
+app.post('/api/agent/confirm', requireRole('operator', 'admin'), async (req, res) => {
   const { confirmationId, approved } = req.body || {};
   const serverAction = getPendingConfirmation(confirmationId);
   if (!serverAction) {
@@ -92,7 +111,7 @@ app.post('/api/agent/confirm', async (req, res) => {
   res.json({ ...exec, pendingAction: null });
 });
 
-app.patch('/api/work-orders/:id', (req, res) => {
+app.patch('/api/work-orders/:id', requireRole('operator', 'admin'), (req, res) => {
   const { id } = req.params;
   const { status } = req.body || {};
   const allowedStatuses = ['pending_inspection', 'in_progress', 'completed'];
@@ -112,7 +131,7 @@ app.patch('/api/work-orders/:id', (req, res) => {
   res.json({ workOrder: wo });
 });
 
-app.post('/api/handovers/:id/acknowledge', (req, res) => {
+app.post('/api/handovers/:id/acknowledge', requireRole('operator', 'admin'), (req, res) => {
   const { id } = req.params;
   const acknowledgedBy = String(req.body?.acknowledgedBy || 'Shift B Supervisor').trim().slice(0, 80);
   const db = readDb();
@@ -130,7 +149,7 @@ app.post('/api/handovers/:id/acknowledge', (req, res) => {
   res.json({ handover });
 });
 
-app.post('/api/live/token', async (req, res) => {
+app.post('/api/live/token', requireRole('operator', 'admin'), async (req, res) => {
   // This app currently has no user-authentication layer. Apply a small per-IP
   // issuance limit so an anonymous caller cannot continuously mint Live tokens.
   const now = Date.now();
@@ -170,7 +189,7 @@ app.post('/api/live/token', async (req, res) => {
   }
 });
 
-app.post('/api/test-key', async (req, res) => {
+app.post('/api/test-key', requireRole('admin'), async (req, res) => {
   const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!key) {
     return res.json({ valid: false, status: 'missing', message: 'GEMINI_API_KEY is not set in server environment.' });
@@ -205,7 +224,7 @@ app.get('/api/cmms/records', (req, res) => {
 // Direct CMMS sync is intentionally disabled: it bypasses the operator confirmation
 // gate enforced by /api/agent/confirm. Work orders are synced only after an approved
 // pending action is consumed by executePendingAction().
-app.post('/api/cmms/sync/:id', (req, res) => {
+app.post('/api/cmms/sync/:id', requireRole('operator', 'admin'), (req, res) => {
   res.status(403).json({
     error: 'Direct CMMS sync is disabled. Use the PlantPulse operator-confirmation workflow.',
     code: 'OPERATOR_CONFIRMATION_REQUIRED',
@@ -216,7 +235,7 @@ app.get('/api/eval/run', (req, res) => {
   res.json(runValidationSuite());
 });
 
-app.post('/api/reset', (req, res) => {
+app.post('/api/reset', requireRole('admin'), (req, res) => {
   const isProd = process.env.NODE_ENV === 'production';
   const adminToken = process.env.ADMIN_RESET_TOKEN;
   const allowDemoReset = process.env.ALLOW_DEMO_RESET === 'true';
