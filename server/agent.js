@@ -301,12 +301,12 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
     appendAudit(db, {
       type: 'guardrail',
       action: 'clarify_unknown_machine',
-      detail: `Unknown machine referenced: "Machine ${mNumachineNumber}". Asked operator to clarify.`,
+      detail: `Unknown machine referenced: "Machine ${machineNumber}". Asked operator to clarify.`,
     });
     writeDb(db);
     return {
       mode: 'demo',
-      reply: `I couldn't find Machine ${mNumachineNumber} in our plant registry (we have Machine 1 to Machine 5). Could you confirm the exact machine number?`,
+      reply: `I couldn't find Machine ${machineNumber} in our plant registry (we have Machine 1 to Machine 5). Could you confirm the exact machine number?`,
       pendingAction: null,
     };
   }
