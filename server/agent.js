@@ -10,6 +10,14 @@ import { retrieveSopsVector } from './rag.js';
 const pendingConfirmations = new Map();
 const CONFIRMATION_TTL_MS = 5 * 60 * 1000;
 
+function extractMachineNumber(text) {
+  const match = (text || '').match(/(?:machine|मशीन)\s*(?:(?:number|no\.?|नंबर|क्रमांक)\s*)?([0-9०-९]+)|m[-\s]?([0-9०-९]+)/i);
+  const rawNumber = match?.[1] || match?.[2];
+  if (!rawNumber) return null;
+  const normalized = rawNumber.replace(/[०-९]/g, (digit) => String('०१२३४५६७८९'.indexOf(digit)));
+  return Number.parseInt(normalized, 10);
+}
+
 function readConfirmationEntry(confirmationId) {
   if (typeof confirmationId !== 'string' || !confirmationId) return null;
   const entry = pendingConfirmations.get(confirmationId);
@@ -246,15 +254,15 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
 
   // 4. Shift Handover Query (Slide 4 & Slide 13: "Machine 4 ke pending issues?")
   if (q.includes('pending') || q.includes('handover') || q.includes('shift') || q.includes('kya issue') || q.includes('status')) {
-    const mMatch = q.match(/machine\s*(\d+)/i);
-    const machineId = mMatch ? `M-${String(parseInt(mMatch[1], 10)).padStart(2, '0')}` : null;
+    const machineNumber = extractMachineNumber(q);
+    const machineId = machineNumber !== null ? `M-${String(machineNumber).padStart(2, '0')}` : null;
 
     if (machineId) {
       const statusRes = toolExecutors.check_status({ machineId });
       if (!statusRes.machine) {
         return {
           mode: 'demo',
-          reply: `I could not find Machine ${mMatch[1]} in the plant registry. Valid machines are Machine 1 through Machine 5. Which machine would you like to check?`,
+          reply: `I could not find Machine ${machineNumber} in the plant registry. Valid machines are Machine 1 through Machine 5. Which machine would you like to check?`,
           pendingAction: null,
         };
       }
@@ -286,19 +294,19 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
 
   // 5. Machine Fault Report (Slide 5: "Machine 4 mein phir se abnormal vibration aa rahi hai")
   const machineSearch = toolExecutors.search_machine({ query: message });
-  const mNumMatch = q.match(/machine\s*(\d+)/i);
+  const machineNumber = extractMachineNumber(q);
 
-  if (mNumMatch && !machineSearch.found) {
+  if (machineNumber !== null && !machineSearch.found) {
     // Exception Handling (Slide 4 & 5: Wrong machine number -> ask clarifying question)
     appendAudit(db, {
       type: 'guardrail',
       action: 'clarify_unknown_machine',
-      detail: `Unknown machine referenced: "Machine ${mNumMatch[1]}". Asked operator to clarify.`,
+      detail: `Unknown machine referenced: "Machine ${machineNumber}". Asked operator to clarify.`,
     });
     writeDb(db);
     return {
       mode: 'demo',
-      reply: `I couldn't find Machine ${mNumMatch[1]} in our plant registry (we have Machine 1 to Machine 5). Could you confirm the exact machine number?`,
+      reply: `I couldn't find Machine ${machineNumber} in our plant registry (we have Machine 1 to Machine 5). Could you confirm the exact machine number?`,
       pendingAction: null,
     };
   }

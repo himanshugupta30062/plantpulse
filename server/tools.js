@@ -16,10 +16,12 @@ export const toolExecutors = {
   search_machine({ query }) {
     const db = readDb();
     const q = (query || '').toLowerCase().trim();
-    const numMatch = q.match(/(?:machine\s*|मशीन\s*|m[-\s]?)(\d+)/i);
+    const numMatch = q.match(/(?:machine|मशीन)\s*(?:(?:number|no\.?|नंबर|क्रमांक)\s*)?([0-9०-९]+)|m[-\s]?([0-9०-९]+)/i);
     let matches = [];
     if (numMatch) {
-      const num = parseInt(numMatch[1], 10);
+      const rawNumber = numMatch[1] || numMatch[2];
+      const normalizedNumber = rawNumber.replace(/[०-९]/g, (digit) => String('०१२३४५६७८९'.indexOf(digit)));
+      const num = parseInt(normalizedNumber, 10);
       const id = `M-${String(num).padStart(2, '0')}`;
       matches = db.machines.filter((m) => m.id === id);
     } else {
