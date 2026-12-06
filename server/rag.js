@@ -135,7 +135,7 @@ function normalizeQuery(value) {
     .normalize('NFKC')
     .toLocaleLowerCase('en')
     .replace(/[’']/g, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim()
     .replace(/\s+/g, ' ');
 }
