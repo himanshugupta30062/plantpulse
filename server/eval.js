@@ -13,6 +13,12 @@ const SOP_EVAL_CASES = [
     expectedSop: 'SOP-COMP-04',
   },
   {
+    name: 'Hindi-script machine number + Hinglish fault',
+    query: 'मशीन नंबर 3 में बार-बार vibration हो रही है। संभावित कारण और recommended action बताओ।',
+    machineId: 'M-03',
+    expectedSop: 'SOP-CNC-03',
+  },
+  {
     name: 'ASR-style Hinglish transcript (text only)',
     query: 'm4 me kampan aur awaz aa rahi hai',
     machineId: 'M-04',
