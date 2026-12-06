@@ -286,6 +286,7 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'CMMS sync failed.');
       setCmmsSyncResults((previous) => ({ ...previous, [workOrderId]: data }));
+      await refreshState();
     } catch (error) {
       setCmmsSyncResults((previous) => ({
         ...previous,
@@ -876,7 +877,7 @@ export default function App() {
                         )}
                       </div>
                       <button className="btn" disabled={cmmsSyncLoading === workOrder.id} onClick={() => syncCmmsWorkOrder(workOrder.id)}>
-                        {cmmsSyncLoading === workOrder.id ? 'Syncing…' : 'Send test sync'}
+                        {cmmsSyncLoading === workOrder.id ? 'Syncing…' : 'Sync work order'}
                       </button>
                     </div>
                   );
