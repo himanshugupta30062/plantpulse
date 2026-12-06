@@ -13,7 +13,7 @@ export const SOP_DOCUMENTS = [
     lockoutRequired: true,
     content:
       'If Machine 4 (Rotary Compressor Unit 4) exhibits abnormal vibration (> 4.0 mm/s) with or without overheating: (1) Do NOT open guards or touch rotating/live parts while energized. (2) Verify if overheating (> 85°C) is also present; if vibration is isolated, log an Inspection Work Order for Mechanical Team Alpha to check shaft alignment, coupling bolts, and bearing lubrication. (3) Lockout/Tagout (LOTO-04) is mandatory before any physical inspection.',
-    keywords: ['machine 4', 'm-04', 'मशीन 4', 'compressor', 'vibration', 'कंपन', 'kampan', 'hilna', 'awaz', 'आवाज़', 'overheating', 'गर्म', 'garam', 'bearing', 'tapman', 'heat'],
+    keywords: ['machine 4', 'm-04', 'मशीन 4', 'compressor', 'vibration', 'vibraashan', 'vaibreshan', 'कंपन', 'kampan', 'thartharahat', 'hilna', 'awaz', 'आवाज़', 'overheating', 'गर्म', 'garam', 'bearing', 'बेयरिंग', 'tapman', 'तापमान', 'heat', 'coupling'],
   },
   {
     id: 'SOP-LOTO-00',
@@ -37,7 +37,7 @@ export const SOP_DOCUMENTS = [
     lockoutRequired: true,
     content:
       'For Hydraulic Press 1 pressure drops, oil leaks, or slow ram return: Depressurize accumulator completely, apply LOTO-01, inspect manifold O-rings and hydraulic fluid level. Escalate high-pressure pinhole leaks immediately.',
-    keywords: ['machine 1', 'm-01', 'hydraulic', 'press', 'oil', 'pressure', 'tel', 'dabav'],
+    keywords: ['machine 1', 'm-01', 'hydraulic', 'हाइड्रोलिक', 'press', 'प्रेस', 'oil', 'तेल', 'tel', 'pressure', 'दबाव', 'dabav', 'leak', 'लीक', 'lik', 'leek', 'seal', 'ram'],
   },
   {
     id: 'SOP-CONV-02',
@@ -49,7 +49,7 @@ export const SOP_DOCUMENTS = [
     lockoutRequired: true,
     content:
       'For belt slip, tracking drift, or VFD fault codes on Conveyor Line B: Stop drive from local HMI, apply LOTO-02 before adjusting take-up tensioner or cleaning discharge roller.',
-    keywords: ['machine 2', 'm-02', 'conveyor', 'belt', 'slip', 'roller', 'vfd', 'patta'],
+    keywords: ['machine 2', 'm-02', 'conveyor', 'convayer', 'कन्वेयर', 'belt', 'बेल्ट', 'slip', 'फिसल', 'fislan', 'roller', 'रोलर', 'vfd', 'patta', 'पट्टा', 'tracking', 'tensioner'],
   },
   {
     id: 'SOP-CNC-03',
@@ -61,7 +61,7 @@ export const SOP_DOCUMENTS = [
     lockoutRequired: true,
     content:
       'For CNC Milling Unit 3 chatter, spindle load spike, or low coolant pressure: Pause cycle at safe M05 stop, verify coolant nozzle clearance and toolholder seating before resuming.',
-    keywords: ['machine 3', 'm-03', 'cnc', 'spindle', 'coolant', 'chatter', 'milling'],
+    keywords: ['machine 3', 'm-03', 'cnc', 'सीएनसी', 'spindle', 'spindel', 'स्पिंडल', 'coolant', 'kulant', 'कूलेंट', 'chatter', 'milling', 'runout', 'toolholder'],
   },
   {
     id: 'SOP-PUMP-05',
@@ -73,7 +73,7 @@ export const SOP_DOCUMENTS = [
     lockoutRequired: true,
     content:
       'For Cooling Tower Pump 5 low flow (< 350 L/min) or cavitation noise: Check sump level and suction strainer differential; isolate pump via LOTO-05 before strainer cleaning.',
-    keywords: ['machine 5', 'm-05', 'pump', 'cooling', 'water', 'paani', 'flow', 'cavitation'],
+    keywords: ['machine 5', 'm-05', 'pump', 'pamp', 'पंप', 'cooling', 'कूलिंग', 'water', 'watr', 'पानी', 'paani', 'flow', 'फ्लो', 'cavitation', 'strainer', 'आवाज'],
   },
 ];
 

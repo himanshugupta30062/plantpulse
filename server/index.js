@@ -112,6 +112,24 @@ app.patch('/api/work-orders/:id', (req, res) => {
   res.json({ workOrder: wo });
 });
 
+app.post('/api/handovers/:id/acknowledge', (req, res) => {
+  const { id } = req.params;
+  const acknowledgedBy = String(req.body?.acknowledgedBy || 'Shift B Supervisor').trim().slice(0, 80);
+  const db = readDb();
+  const handover = (db.handovers || []).find((h) => h.id === id);
+  if (!handover) return res.status(404).json({ error: 'Handover not found' });
+  handover.acknowledgedBy = acknowledgedBy || 'Shift B Supervisor';
+  handover.acknowledgedAt = new Date().toISOString();
+  appendAudit(db, {
+    type: 'write',
+    action: 'acknowledge_handover',
+    detail: `Handover ${id} acknowledged by ${handover.acknowledgedBy}`,
+    txnId: handover.txnId,
+  });
+  writeDb(db);
+  res.json({ handover });
+});
+
 app.post('/api/live/token', async (req, res) => {
   // This app currently has no user-authentication layer. Apply a small per-IP
   // issuance limit so an anonymous caller cannot continuously mint Live tokens.

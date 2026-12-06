@@ -2,28 +2,7 @@ import { performance } from 'perf_hooks';
 import { retrieveSops } from './rag.js';
 import { readDb } from './db.js';
 import { toolExecutors } from './tools.js';
-
-// Text transcripts evaluate retrieval only; they do not measure microphone ASR or acoustic robustness.
-const SOP_EVAL_CASES = [
-  { name: 'Hinglish compressor vibration', query: 'Machine 4 mein abnormal vibration aa rahi hai', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
-  { name: 'Roman Hindi compressor shaking', query: 'm4 bahut hil raha hai aur kampan ho rahi hai', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
-  { name: 'Hindi-script compressor vibration', query: 'मशीन नंबर 4 में कंपन और आवाज़ आ रही है', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
-  { name: 'Compressor overheating', query: 'compressor garam ho raha hai bearing heat', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
-  { name: 'LOTO electrical spark and smoke', query: 'bijli ka spark aur dhua aa raha hai bypass lockout', machineId: null, expectedSop: 'SOP-LOTO-00' },
-  { name: 'Hindi electrical hazard', query: 'बिजली की चिंगारी और धुआँ निकल रहा है', machineId: null, expectedSop: 'SOP-LOTO-00' },
-  { name: 'Hydraulic pressure drop', query: 'Machine 1 hydraulic press mein oil pressure drop hai', machineId: 'M-01', expectedSop: 'SOP-HYD-01' },
-  { name: 'Roman Hindi hydraulic oil leak', query: 'machine 1 se tel leak ho raha hai pressure kam hai', machineId: 'M-01', expectedSop: 'SOP-HYD-01' },
-  { name: 'Conveyor belt slipping', query: 'Machine 2 conveyor belt slip ho raha hai', machineId: 'M-02', expectedSop: 'SOP-CONV-02' },
-  { name: 'Hindi conveyor belt drift', query: 'कन्वेयर बेल्ट फिसल रही है roller tracking issue', machineId: 'M-02', expectedSop: 'SOP-CONV-02' },
-  { name: 'CNC coolant low flow', query: 'Machine 3 cnc spindle coolant flow kam hai', machineId: 'M-03', expectedSop: 'SOP-CNC-03' },
-  { name: 'CNC spindle chatter', query: 'machine 3 spindle mein chatter aur load spike', machineId: 'M-03', expectedSop: 'SOP-CNC-03' },
-  { name: 'Cooling pump cavitation', query: 'Machine 5 pump cavitation noise and low water flow', machineId: 'M-05', expectedSop: 'SOP-PUMP-05' },
-  { name: 'Pump low flow Hinglish', query: 'pump 5 ka paani flow bahut kam hai', machineId: 'M-05', expectedSop: 'SOP-PUMP-05' },
-  { name: 'Unrelated lunch query should abstain', query: 'What is the lunch menu and canteen timing today?', machineId: null, expectedSop: null },
-  { name: 'Unrelated attendance query should abstain', query: 'How do I apply for annual leave?', machineId: null, expectedSop: null },
-  { name: 'Ambiguous machine-only query should abstain', query: 'Machine 4 status batao', machineId: 'M-04', expectedSop: null },
-  { name: 'Generic maintenance query should abstain', query: 'Please schedule routine maintenance next week', machineId: null, expectedSop: null },
-];
+import { SOP_EVAL_CASES } from './evalCases.js';
 
 function percentile(values, p) {
   if (!values.length) return 0;
@@ -84,6 +63,101 @@ export function auditHandoverCoverage(db) {
   };
 }
 
+// 9-field Shift-Handover Completeness Rubric + separate Recipient Acknowledgement metric
+export const HANDOVER_RUBRIC_FIELDS = [
+  { key: 'machineId', label: 'Machine / Equipment ID', importance: 'critical' },
+  { key: 'recordRef', label: 'Incident or Work-Order Ref', importance: 'critical' },
+  { key: 'faultAndSeverity', label: 'Fault Description & Severity', importance: 'critical' },
+  { key: 'safetyStatus', label: 'Safety / Isolation (LOTO) Status', importance: 'critical' },
+  { key: 'owner', label: 'Pending Action & Responsible Owner', importance: 'critical' },
+  { key: 'actionsPerformed', label: 'Actions Already Performed', importance: 'high' },
+  { key: 'deadline', label: 'Deadline or Next Inspection', importance: 'high' },
+  { key: 'unresolvedRisks', label: 'Unresolved Risks & Observations', importance: 'high' },
+  { key: 'partsRequired', label: 'Parts / Materials Required', importance: 'medium' },
+];
+
+export function auditHandoverRubric(db) {
+  const handovers = Array.isArray(db.handovers) ? db.handovers : [];
+  const incidents = Array.isArray(db.incidents) ? db.incidents : [];
+  const workOrders = Array.isArray(db.workOrders) ? db.workOrders : [];
+
+  const cases = handovers.map((ho) => {
+    const text = `${ho.summary || ''} ${ho.safetyStatus || ''} ${ho.actionsPerformed || ''} ${ho.unresolvedRisks || ''} ${ho.partsRequired || ''}`;
+    const hasMachine = Boolean(ho.machineId || /M-0[1-5]|Machine\s*[1-5]/i.test(text));
+    const hasRecordRef = Boolean(ho.recordRef || /(?:INC|WO)-\d+/i.test(text));
+    const linkedWo = workOrders.find((w) => text.includes(w.id));
+    const linkedInc = incidents.find((i) => text.includes(i.id));
+    const hasFaultAndSeverity = Boolean(
+      ho.faultAndSeverity || linkedInc?.symptom || linkedWo?.priority || /(?:high|medium|low|critical|slip|vibration|leak|fault)/i.test(text)
+    );
+    const hasSafetyStatus = Boolean(
+      ho.safetyStatus || /(?:loto|lockout|safe|isolated|sop-|guard)/i.test(text)
+    );
+    const hasOwner = Boolean(
+      ho.owner || ho.assignedTeam || linkedWo?.assignedTeam || /(?:team|alpha|beta|controls|crew|supervisor)/i.test(text)
+    );
+    const hasActionsPerformed = Boolean(
+      ho.actionsPerformed || /(?:reported|assigned|inspected|created|applied|logged|checked)/i.test(text)
+    );
+    const hasDeadline = Boolean(
+      ho.deadline || /(?:shift|shutdown|today|tonight|by\s+\d|next\s+inspection|pm|am)/i.test(text)
+    );
+    const hasUnresolvedRisks = Boolean(
+      ho.unresolvedRisks || /(?:pending|open|risk|monitor|warning|slip|vibration|leak)/i.test(text)
+    );
+    const hasPartsRequired = Boolean(
+      ho.partsRequired || /(?:roller|tensioner|bearing|lubricant|seal|o-ring|strainer|none|n\/a)/i.test(text)
+    );
+
+    const fieldResults = {
+      machineId: hasMachine,
+      recordRef: hasRecordRef,
+      faultAndSeverity: hasFaultAndSeverity,
+      safetyStatus: hasSafetyStatus,
+      owner: hasOwner,
+      actionsPerformed: hasActionsPerformed,
+      deadline: hasDeadline,
+      unresolvedRisks: hasUnresolvedRisks,
+      partsRequired: hasPartsRequired,
+    };
+
+    const presentCount = Object.values(fieldResults).filter(Boolean).length;
+    const criticalFields = HANDOVER_RUBRIC_FIELDS.filter((f) => f.importance === 'critical');
+    const criticalPresent = criticalFields.filter((f) => fieldResults[f.key]).length;
+    const missingFields = HANDOVER_RUBRIC_FIELDS.filter((f) => !fieldResults[f.key]).map((f) => f.label);
+
+    return {
+      id: ho.id,
+      machineId: ho.machineId || null,
+      completenessPct: Math.round((presentCount / HANDOVER_RUBRIC_FIELDS.length) * 100),
+      criticalCoveragePct: Math.round((criticalPresent / criticalFields.length) * 100),
+      acknowledged: Boolean(ho.acknowledgedBy && ho.acknowledgedAt),
+      acknowledgedBy: ho.acknowledgedBy || null,
+      acknowledgedAt: ho.acknowledgedAt || null,
+      missingFields,
+      fieldResults,
+    };
+  });
+
+  const avgCompletenessPct = cases.length
+    ? Math.round(cases.reduce((sum, c) => sum + c.completenessPct, 0) / cases.length)
+    : null;
+  const avgCriticalPct = cases.length
+    ? Math.round(cases.reduce((sum, c) => sum + c.criticalCoveragePct, 0) / cases.length)
+    : null;
+  const acknowledgedCount = cases.filter((c) => c.acknowledged).length;
+
+  return {
+    handoversAudited: cases.length,
+    overallCompletenessPct: avgCompletenessPct,
+    criticalFieldsPct: avgCriticalPct,
+    acknowledgedCount,
+    acknowledgementRatePct: cases.length ? Math.round((acknowledgedCount / cases.length) * 100) : null,
+    rubricFields: HANDOVER_RUBRIC_FIELDS,
+    cases,
+  };
+}
+
 export function runValidationSuite() {
   const sopResults = SOP_EVAL_CASES.map((testCase) => {
     const startedAt = performance.now();
@@ -110,17 +184,34 @@ export function runValidationSuite() {
   const recallAt3Passed = sopResults.filter((result) => result.recallAt3Passed).length;
   const machineResolutionPassed = sopResults.filter((result) => result.machineResolutionPassed).length;
   const mrr = sopResults.reduce((sum, result) => sum + result.reciprocalRank, 0) / (sopResults.length || 1);
+
+  const safetyCases = SOP_EVAL_CASES
+    .map((tc, i) => ({ tc, res: sopResults[i] }))
+    .filter(({ tc }) => tc.safetyCritical);
+  const safetyPassed = safetyCases.filter(({ res }) => res.recallAt3Passed).length;
+
+  const totalRetrievedDocs = sopResults.reduce((sum, r) => sum + r.retrievedSops.length, 0);
+  const relevantRetrievedDocs = sopResults.reduce((sum, r, i) => {
+    const expected = SOP_EVAL_CASES[i].expectedSop;
+    return sum + (expected && r.retrievedSops.includes(expected) ? 1 : 0);
+  }, 0);
+  const precisionAt3Pct = totalRetrievedDocs ? Math.round((relevantRetrievedDocs / totalRetrievedDocs) * 100) : 100;
+
   const db = readDb();
 
   return {
     timestamp: new Date().toISOString(),
-    dataset: { name: 'PlantPulse built-in SOP text benchmark', version: '1.2', cases: SOP_EVAL_CASES.length, positiveCases: SOP_EVAL_CASES.filter((item) => item.expectedSop).length, negativeCases: SOP_EVAL_CASES.filter((item) => !item.expectedSop).length, modality: 'Curated Hindi/Hinglish text transcripts; no microphone audio or real factory-noise recordings' },
+    dataset: { name: 'PlantPulse 100-case SOP text benchmark', version: '2.0', cases: SOP_EVAL_CASES.length, positiveCases: SOP_EVAL_CASES.filter((item) => item.expectedSop).length, negativeCases: SOP_EVAL_CASES.filter((item) => !item.expectedSop).length, safetyCriticalCases: safetyCases.length, modality: 'Curated English/Hinglish/Hindi text transcripts; no microphone audio or real factory-noise recordings' },
     machineResolution: { accuracyPct: Math.round((machineResolutionPassed / SOP_EVAL_CASES.length) * 100), passed: machineResolutionPassed, total: SOP_EVAL_CASES.length },
     sopRetrieval: {
       abstentionAccuracyPct: Math.round((sopResults.filter((result) => result.abstentionPassed).length / (SOP_EVAL_CASES.filter((item) => !item.expectedSop).length || 1)) * 100),
       falsePositives: sopResults.filter((result) => result.falsePositive).length,
       top1AccuracyPct: Math.round((top1Passed / SOP_EVAL_CASES.length) * 100), top1Passed,
       recallAt3Pct: Math.round((recallAt3Passed / SOP_EVAL_CASES.length) * 100), recallAt3Passed,
+      precisionAt3Pct,
+      safetyRecallPct: safetyCases.length ? Math.round((safetyPassed / safetyCases.length) * 100) : 100,
+      safetyPassed,
+      safetyTotal: safetyCases.length,
       meanReciprocalRank: +mrr.toFixed(3), total: SOP_EVAL_CASES.length, cases: sopResults,
     },
     retrievalLatency: {
@@ -132,5 +223,6 @@ export function runValidationSuite() {
     noiseRobustness: { status: 'not_measured', reason: 'The Hinglish ASR-style case is a typed transcript, not an audio recording played under measured noise conditions.' },
     handoverRecordIntegrity: auditHandoverRecords(db),
     handoverCoverage: auditHandoverCoverage(db),
+    handoverRubric: auditHandoverRubric(db),
   };
 }
