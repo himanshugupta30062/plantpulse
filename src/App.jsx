@@ -68,7 +68,7 @@ export default function App() {
   const [pendingAction, setPendingAction] = useState(null);
   const [lastActionText, setLastActionText] = useState('Ready for operator voice input');
   const [keyStatus, setKeyStatus] = useState(null);
-  const [speechLang, setSpeechLang] = useState('hi-IN');
+  const [speechLang, setSpeechLang] = useState('en-IN');
   const [sopFilter, setSopFilter] = useState('');
   const [evalReport, setEvalReport] = useState(null);
   const [cmmsConfig, setCmmsConfig] = useState({ configured: false, url: '' });
@@ -261,7 +261,7 @@ export default function App() {
     const rec = new SpeechRecognition();
     rec.lang = speechLang;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 5;
     const run = {
       expectedText,
       ambientNoise,
@@ -284,10 +284,16 @@ export default function App() {
 
     rec.onresult = (event) => {
       const results = Array.from(event.results);
-      run.transcript = results.map((result) => result[0]?.transcript || '').join(' ').trim();
+      const chooseAlternative = (result) => {
+        const alternatives = Array.from({ length: result.length }, (_, index) => result[index]).filter(Boolean);
+        // Prefer a candidate that preserves an explicit machine identifier; otherwise use the recognizer's top result.
+        return alternatives.find((candidate) => /\\bmachine\\s*(?:number\\s*)?(?:[1-5]|one|won|two|to|too|three|tree|four|for|five)\\b/i.test(candidate.transcript || ''))
+          || alternatives[0];
+      };
+      run.transcript = results.map((result) => chooseAlternative(result)?.transcript || '').join(' ').trim();
       run.finalTranscript = results
         .filter((result) => result.isFinal)
-        .map((result) => result[0]?.transcript || '')
+        .map((result) => chooseAlternative(result)?.transcript || '')
         .join(' ')
         .trim();
       run.transcriptReadyAt = performance.now();
@@ -1004,8 +1010,9 @@ export default function App() {
                   onChange={(e) => setSpeechLang(e.target.value)}
                   className="speech-language-select"
                 >
-                  <option value="hi-IN">Mic: Hinglish / Hindi (hi-IN)</option>
-                  <option value="en-IN">Mic: English India (en-IN)</option>
+                  <option value="en-IN">Mic: English (India) — default</option>
+                  <option value="en-US">Mic: English (US)</option>
+                  <option value="hi-IN">Mic: Hindi / Hinglish</option>
                 </select>
               </div>
 
