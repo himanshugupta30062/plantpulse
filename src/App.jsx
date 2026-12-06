@@ -672,7 +672,7 @@ export default function App() {
     try {
       const res = await fetch(`/api/cmms/sync/${workOrderId}`, { method: 'POST' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'CMMS sync failed.');
+      if (!res.ok) throw new Error(data.message || data.error || 'CMMS sync failed.');
       setCmmsSyncResults((previous) => ({ ...previous, [workOrderId]: data }));
       await refreshState();
     } catch (error) {
