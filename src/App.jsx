@@ -1663,6 +1663,17 @@ export default function App() {
                   </div>
 
                   <div className="context-card" style={{ marginBottom: 14 }}>
+                    <div className="context-label">How to read these results</div>
+                    <div style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--text-secondary)' }}>
+                      <p style={{ margin: '6px 0' }}><strong>Procedure finding:</strong> Higher percentages mean PlantPulse found the expected maintenance procedure in more test questions. “Ranked first” is the strongest result; “in top 3” means it was available among the first three suggestions.</p>
+                      <p style={{ margin: '6px 0' }}><strong>Safety checks:</strong> Higher is better. This shows performance on the built-in safety examples, not a guarantee that every real-world hazard will be detected.</p>
+                      <p style={{ margin: '6px 0' }}><strong>Search time:</strong> Lower is faster. The 95th percentile is the time within which 95% of the tested text searches finished. It does not measure microphone, network-to-agent, or spoken-response time.</p>
+                      <p style={{ margin: '6px 0' }}><strong>Shift handovers:</strong> Higher completeness, record integrity and open-issue coverage mean fewer missing details and more active issues carried into shift updates. Acknowledgement confirms receipt, not that the work is finished.</p>
+                      <p style={{ margin: '6px 0' }}><strong>Important:</strong> Compare results across repeated runs and the same test set. These prototype checks do not yet establish production accuracy or factory-floor performance.</p>
+                    </div>
+                  </div>
+
+                  <div className="context-card" style={{ marginBottom: 14 }}>
                     <div className="context-label">What these results do — and do not — tell you</div>
                     <div style={{ fontSize: 13, lineHeight: 1.6 }}>
                       Tests run: {evalReport.dataset.cases} built-in examples. {evalReport.retrievalLatency.scope}
