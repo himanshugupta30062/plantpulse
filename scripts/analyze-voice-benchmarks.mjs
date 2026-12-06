@@ -67,6 +67,7 @@ export function summarizeRecords(records) {
     const group = groups.get(key);
     group.trials += 1;
     if (record.wer) {
+      group.werTrials += 1;
       group.werErrors += record.wer.errors;
       group.referenceWords += record.wer.referenceWords;
     }
