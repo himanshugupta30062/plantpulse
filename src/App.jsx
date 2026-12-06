@@ -39,6 +39,9 @@ const DEMO_PROMPTS = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('live');
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem('plantpulse-theme') || 'dark'; } catch { return 'dark'; }
+  });
   const [plantState, setPlantState] = useState(null);
   const [messages, setMessages] = useState([
     {
@@ -95,6 +98,19 @@ export default function App() {
       console.error('Failed to load state:', err);
     }
   }
+
+  useEffect(() => {
+    try { localStorage.setItem('plantpulse-theme', theme); } catch { /* storage may be unavailable */ }
+    const root = document.documentElement;
+    const applyTheme = () => {
+      const prefersLight = window.matchMedia?.('(prefers-color-scheme: light)').matches;
+      root.dataset.theme = theme === 'system' ? (prefersLight ? 'light' : 'dark') : theme;
+    };
+    applyTheme();
+    const media = window.matchMedia?.('(prefers-color-scheme: light)');
+    media?.addEventListener?.('change', applyTheme);
+    return () => media?.removeEventListener?.('change', applyTheme);
+  }, [theme]);
 
   useEffect(() => {
     refreshState();
@@ -773,6 +789,14 @@ export default function App() {
           <span className={`pill ${plantState?.geminiConfigured ? 'live' : 'warn'}`}>
             {plantState?.geminiConfigured ? 'Gemini 2.5 Flash Live' : 'Demo Mode (Offline RAG)'}
           </span>
+          <label className="theme-control" title="Choose appearance">
+            <span className="sr-only">Appearance</span>
+            <select className="theme-select" aria-label="Appearance" value={theme} onChange={(event) => setTheme(event.target.value)}>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+              <option value="system">System</option>
+            </select>
+          </label>
           <button className="btn" onClick={() => setVoiceOutput((v) => !v)} title="Toggle Voice Playback">
             {voiceOutput ? <Volume2 size={15} /> : <VolumeX size={15} />}
             {voiceOutput ? 'Voice On' : 'Muted'}
@@ -787,11 +811,11 @@ export default function App() {
       </header>
 
       {/* KPI & Pilot Impact Strip (Slide 10 & 11) */}
-      <div style={{ display: 'flex', gap: 16, padding: '8px 24px', background: '#081020', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
-        <span>Machines Online: <strong style={{ color: '#e2e8f0' }}>{plantState?.machines?.length || 5}/5</strong></span>
-        <span>Open Work Orders: <strong style={{ color: '#fbbf24' }}>{plantState?.workOrders?.filter((w) => w.status !== 'completed').length || 0}</strong></span>
-        <span>Shift Handovers: <strong style={{ color: '#4ade80' }}>{plantState?.handovers?.length || 0}</strong></span>
-        <span>Est. Time Saved: <strong style={{ color: '#60a5fa' }}>6 min / voice report</strong></span>
+      <div className="kpi-strip">
+        <span>Machines Online: <strong style={{ color: 'var(--text)' }}>{plantState?.machines?.length || 5}/5</strong></span>
+        <span>Open Work Orders: <strong style={{ color: 'var(--status-warning)' }}>{plantState?.workOrders?.filter((w) => w.status !== 'completed').length || 0}</strong></span>
+        <span>Shift Handovers: <strong style={{ color: 'var(--status-success)' }}>{plantState?.handovers?.length || 0}</strong></span>
+        <span>Est. Time Saved: <strong style={{ color: 'var(--blue-bright)' }}>6 min / voice report</strong></span>
       </div>
 
       {/* 5-Screen Navigation (Slide 6 & 7) */}
@@ -825,7 +849,7 @@ export default function App() {
                   name="speechLang"
                   value={speechLang}
                   onChange={(e) => setSpeechLang(e.target.value)}
-                  style={{ background: '#152544', color: '#e2e8f0', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 10px', fontSize: 12 }}
+                  className="speech-language-select"
                 >
                   <option value="hi-IN">Mic: Hinglish / Hindi (hi-IN)</option>
                   <option value="en-IN">Mic: English India (en-IN)</option>
@@ -848,7 +872,7 @@ export default function App() {
 
               {pendingAction && (
                 <div className="confirm-box">
-                  <div style={{ fontWeight: 700, marginBottom: 6, color: '#fcd34d' }}>
+                  <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--status-warning-text)' }}>
                     Confirmation Gate — Approval Required Before Backend Write
                   </div>
                   <div style={{ fontSize: 13, marginBottom: 10 }}>
@@ -964,7 +988,7 @@ export default function App() {
                 <div className="context-label">Active Machine</div>
                 <div style={{ fontSize: 17, fontWeight: 700 }}>{activeMachine?.name} — {activeMachine?.fullName}</div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{activeMachine?.line} • {activeMachine?.team}</div>
-                <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 6 }}>{activeMachine?.specs}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6 }}>{activeMachine?.specs}</div>
               </div>
 
               <div className="context-card">
@@ -988,10 +1012,10 @@ export default function App() {
               </div>
 
               <div className="context-card" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
-                <div className="context-label" style={{ color: '#fca5a5', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div className="context-label" style={{ color: 'var(--status-danger-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <ShieldAlert size={14} /> Active Safety Guardrails
                 </div>
-                <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.5 }}>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                   • Confirmation gate before writes<br />
                   • Cite approved SOP or decline<br />
                   • Lockout/Tagout (LOTO) never bypassed
@@ -1023,7 +1047,7 @@ export default function App() {
                   </div>
                   <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>{m.fullName}</div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{m.line} • {m.team}</div>
-                  <div style={{ fontSize: 12, color: '#cbd5e1' }}>{m.specs}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{m.specs}</div>
                 </div>
               ))}
             </div>
@@ -1041,7 +1065,7 @@ export default function App() {
                         <strong>{sop.id} — {sop.title}</strong>
                         <span className="pill">{sop.section}</span>
                       </div>
-                      <div style={{ fontSize: 13, color: '#cbd5e1', lineHeight: 1.5 }}>{sop.content}</div>
+                      <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{sop.content}</div>
                     </div>
                   ))}
               </div>
@@ -1168,10 +1192,10 @@ export default function App() {
                       </span>
                       <strong>{act.action}</strong>
                     </div>
-                    <div style={{ fontSize: 13, color: '#cbd5e1' }}>{act.detail}</div>
+                    <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{act.detail}</div>
                   </div>
                   <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-muted)' }}>
-                    <div style={{ fontFamily: 'monospace', color: '#93c5fd' }}>{act.txnId}</div>
+                    <div style={{ fontFamily: 'monospace', color: 'var(--status-info-text)' }}>{act.txnId}</div>
                     <div>{new Date(act.timestamp).toLocaleTimeString()}</div>
                   </div>
                 </div>
@@ -1195,7 +1219,7 @@ export default function App() {
                 </button>
               </div>
 
-              {evalError && <div className="context-card" style={{ borderColor: '#dc2626', color: '#fca5a5' }}>{evalError}</div>}
+              {evalError && <div className="context-card" style={{ borderColor: '#dc2626', color: 'var(--status-danger-text)' }}>{evalError}</div>}
               {!evalReport ? (
                 <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6 }}>
                   Run the suite to measure SOP top-1 accuracy, Recall@3, MRR, local retrieval latency and the completeness of stored handover records.
@@ -1302,7 +1326,7 @@ export default function App() {
                       {evalReport.handoverRecordIntegrity.cases.map((record) => (
                         <div key={record.id} className="context-card" style={{ marginBottom: 8 }}>
                           <strong>{record.id} · {record.machineId || 'No machine linked'}</strong>
-                          <div style={{ fontSize: 12, color: record.complete ? '#86efac' : '#fca5a5', marginTop: 4 }}>
+                          <div style={{ fontSize: 12, color: record.complete ? 'var(--status-success-text)' : 'var(--status-danger-text)', marginTop: 4 }}>
                             {record.complete ? 'All required record fields present' : `Missing: ${record.missingFields.join(', ')}`}
                           </div>
                         </div>
@@ -1411,7 +1435,7 @@ export default function App() {
               </div>
 
               {voiceBenchmarkError && (
-                <div className="context-card" style={{ borderColor: '#d97706', color: '#fbbf24', marginBottom: 14 }}>
+                <div className="context-card" style={{ borderColor: '#d97706', color: 'var(--status-warning)', marginBottom: 14 }}>
                   {voiceBenchmarkError}
                 </div>
               )}
@@ -1499,7 +1523,7 @@ export default function App() {
               </div>
 
               {liveBenchmarkError && (
-                <div className="context-card" style={{ borderColor: '#d97706', color: '#fbbf24', marginBottom: 14 }}>
+                <div className="context-card" style={{ borderColor: '#d97706', color: 'var(--status-warning)', marginBottom: 14 }}>
                   {liveBenchmarkError}
                 </div>
               )}
@@ -1591,12 +1615,12 @@ export default function App() {
                         <strong>{workOrder.id} · {workOrder.machineName}</strong>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>{workOrder.title}</div>
                         {result && (
-                          <div style={{ fontSize: 12, color: result.synced ? '#86efac' : '#fbbf24', marginTop: 5 }}>
+                          <div style={{ fontSize: 12, color: result.synced ? 'var(--status-success-text)' : 'var(--status-warning)', marginTop: 5 }}>
                             {result.synced ? `Accepted · ${result.externalId || 'external ID unavailable'} · HTTP ${result.statusCode}` : result.message || result.error || 'CMMS sync not confirmed'}
                           </div>
                         )}
                         {workOrder.cmmsSync?.synced && !result && (
-                          <div style={{ fontSize: 12, color: '#86efac', marginTop: 5 }}>
+                          <div style={{ fontSize: 12, color: 'var(--status-success-text)', marginTop: 5 }}>
                             Synced · {workOrder.cmmsSync.externalId || 'External ID unavailable'} · {workOrder.cmmsSync.mode}
                           </div>
                         )}
