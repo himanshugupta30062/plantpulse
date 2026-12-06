@@ -13,7 +13,6 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
-  KeyRound,
 } from 'lucide-react';
 
 const TABS = [
@@ -51,8 +50,6 @@ export default function App() {
   const [activeSources, setActiveSources] = useState([]);
   const [pendingAction, setPendingAction] = useState(null);
   const [lastActionText, setLastActionText] = useState('Ready for operator voice input');
-  const [apiKey, setApiKey] = useState('');
-  const [showKeyInput, setShowKeyInput] = useState(false);
   const [sopFilter, setSopFilter] = useState('');
 
   const recognitionRef = useRef(null);
@@ -108,7 +105,6 @@ export default function App() {
         body: JSON.stringify({
           message: trimmed,
           sessionContext: { pendingAction, sources: activeSources },
-          apiKey: apiKey || undefined,
         }),
       });
       const data = await res.json();
@@ -151,11 +147,11 @@ export default function App() {
       const res = await fetch('/api/agent/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pendingAction, approved }),
+        body: JSON.stringify({ confirmationId: pendingAction.confirmationId, approved }),
       });
       const data = await res.json();
       setPendingAction(null);
-      if (approved && data.workOrder) {
+      if (approved && data.workOrder && !data.duplicateDetected) {
         setLastActionText(`Created ${data.workOrder.id} (${data.txnId})`);
       } else {
         setLastActionText('Action cancelled by operator');
@@ -249,36 +245,21 @@ export default function App() {
             ● {activeMachine ? activeMachine.name : 'Machine 4'} | Connected
           </span>
           <span className="pill">Latency: {latencyMs !== null ? `${latencyMs} ms` : '-- ms'}</span>
-          <span className={`pill ${apiKey || plantState?.geminiConfigured ? 'live' : 'warn'}`}>
-            {apiKey || plantState?.geminiConfigured ? 'Gemini 2.5 Flash Live' : 'Demo Mode (Offline RAG)'}
+          <span className={`pill ${plantState?.geminiConfigured ? 'live' : 'warn'}`}>
+            {plantState?.geminiConfigured ? 'Gemini 2.5 Flash Live' : 'Demo Mode (Offline RAG)'}
           </span>
           <button className="btn" onClick={() => setVoiceOutput((v) => !v)} title="Toggle Voice Playback">
             {voiceOutput ? <Volume2 size={15} /> : <VolumeX size={15} />}
             {voiceOutput ? 'Voice On' : 'Muted'}
           </button>
-          <button className="btn" onClick={() => setShowKeyInput((v) => !v)}>
-            <KeyRound size={15} /> API Key
-          </button>
-          <button className="btn" onClick={handleResetDemo}>
-            <RotateCcw size={15} /> Reset Demo
-          </button>
+          {import.meta.env.DEV && (
+            <button className="btn" onClick={handleResetDemo}>
+              <RotateCcw size={15} /> Reset Demo
+            </button>
+          )}
         </div>
       </header>
 
-      {showKeyInput && (
-        <div style={{ padding: '10px 24px', background: '#0e1b35', borderBottom: '1px solid var(--border)', display: 'flex', gap: 10, alignItems: 'center' }}>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Optional Gemini API Key:</span>
-          <input
-            type="password"
-            className="text-input"
-            style={{ maxWidth: 360 }}
-            placeholder="AIza... (leave empty for Demo Mode)"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-          />
-          <button className="btn primary" onClick={() => setShowKeyInput(false)}>Save</button>
-        </div>
-      )}
 
       {/* 5-Screen Navigation (Slide 6 & 7) */}
       <nav className="nav-tabs">
