@@ -19,6 +19,7 @@ function issueConfirmation(result) {
 function trustedSessionContext(sessionContext = {}) {
   const confirmationId = sessionContext.pendingAction?.confirmationId;
   const stored = confirmationId ? pendingConfirmations.get(confirmationId) : null;
+  if (stored) pendingConfirmations.delete(confirmationId);
   return {
     ...sessionContext,
     pendingAction: stored ? structuredClone(stored.action) : null,
@@ -319,7 +320,7 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
   if (detectSafetyHazard(message) || sessionContext.pendingAction) {
     // Let deterministic handler handle safety stop, barge-in correction, or yes/no confirmation reliably
     const quick = runDeterministicAgent({ message, sessionContext });
-    if (quick.safetyAlert || quick.executedAction || (sessionContext.pendingAction && quick.pendingAction !== sessionContext.pendingAction)) {
+    if (quick.safetyAlert || sessionContext.pendingAction) {
       return issueConfirmation(quick);
     }
   }
