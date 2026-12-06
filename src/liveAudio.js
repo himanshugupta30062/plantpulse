@@ -90,10 +90,7 @@ export class GeminiLiveMicrophone {
           setup: {
             model: model.startsWith('models/') ? model : `models/${model}`,
             generationConfig: { responseModalities: ['TEXT'] },
-            inputAudioTranscription: {},
-            systemInstruction: {
-              parts: [{ text: 'Transcribe the operator audio in the language spoken. Do not answer or give operational advice. The PlantPulse operations agent handles all responses and actions.' }],
-            },
+            inputAudioTranscription: { mode: 'smart' },
           },
         }));
       };
@@ -112,7 +109,7 @@ export class GeminiLiveMicrophone {
           return;
         }
         const content = message.serverContent;
-        const text = content?.inputTranscription?.text;
+        const text = content?.inputTranscription?.text || content?.interimInputTranscription?.text;
         if (typeof text === 'string' && text.trim()) {
           this.transcript = text.trim();
           this.turnHandled = false;
