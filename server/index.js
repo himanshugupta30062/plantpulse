@@ -145,7 +145,9 @@ app.post('/api/cmms/sync/:id', async (req, res) => {
   appendAudit(db, {
     type: 'cmms',
     action: 'manual_cmms_sync',
-    detail: syncRes.synced\n      ? `External CMMS accepted ${wo.id} at ${syncRes.endpoint} (HTTP ${syncRes.statusCode}).`\n      : `CMMS sync not completed for ${wo.id}: ${syncRes.message || syncRes.error || 'No external endpoint configured'}.`,
+    detail: syncRes.synced
+      ? `External CMMS accepted ${wo.id} at ${syncRes.endpoint} (HTTP ${syncRes.statusCode}).`
+      : `CMMS sync not completed for ${wo.id}: ${syncRes.message || syncRes.error || 'No external endpoint configured'}.`,
     txnId: wo.txnId,
   });
   writeDb(db);
