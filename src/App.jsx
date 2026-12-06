@@ -14,6 +14,8 @@ import {
   Volume2,
   VolumeX,
   KeyRound,
+  FlaskConical,
+  Link2,
 } from 'lucide-react';
 
 const TABS = [
@@ -22,6 +24,7 @@ const TABS = [
   { id: 'workorders', num: 3, label: 'Work Orders', icon: Wrench },
   { id: 'handover', num: 4, label: 'Shift Handover', icon: ArrowRightLeft },
   { id: 'activity', num: 5, label: 'Agent Activity', icon: Activity },
+  { id: 'validation', num: 6, label: 'Validation & CMMS', icon: FlaskConical },
 ];
 
 const DEMO_PROMPTS = [
@@ -56,6 +59,10 @@ export default function App() {
   const [keyStatus, setKeyStatus] = useState(null);
   const [speechLang, setSpeechLang] = useState('hi-IN');
   const [sopFilter, setSopFilter] = useState('');
+  const [evalReport, setEvalReport] = useState(null);
+  const [cmmsConfig, setCmmsConfig] = useState({ configured: false, url: '' });
+  const [cmmsUrlInput, setCmmsUrlInput] = useState('');
+  const [cmmsKeyInput, setCmmsKeyInput] = useState('');
 
   const recognitionRef = useRef(null);
   const chatEndRef = useRef(null);
@@ -72,6 +79,7 @@ export default function App() {
 
   useEffect(() => {
     refreshState();
+    fetch('/api/cmms/config').then((r) => r.json()).then(setCmmsConfig).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -245,6 +253,23 @@ export default function App() {
     } catch {
       setKeyStatus({ valid: false, message: 'Could not reach server.' });
     }
+  }
+
+  async function runValidation() {
+    const res = await fetch('/api/eval/run');
+    const data = await res.json();
+    setEvalReport(data);
+  }
+
+  async function saveCmmsEndpoint(e) {
+    e.preventDefault();
+    const res = await fetch('/api/cmms/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: cmmsUrlInput, apiKey: cmmsKeyInput }),
+    });
+    const data = await res.json();
+    setCmmsConfig(data);
   }
 
   function exportHandoverReport() {
@@ -675,6 +700,106 @@ export default function App() {
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+        {/* SCREEN 6: VALIDATION & CMMS */}
+        {activeTab === 'validation' && (
+          <div className="live-grid">
+            <div className="panel">
+              <div className="panel-header">
+                <h2>Latency, SOP-Retrieval &amp; Handover Validation</h2>
+                <button className="btn primary" onClick={runValidation}>
+                  <FlaskConical size={15} /> Run Validation Suite
+                </button>
+              </div>
+
+              {!evalReport ? (
+                <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                  Click <strong>Run Validation Suite</strong> to benchmark sub-second Hindi/Hinglish latency (including noisy ASR transcripts), SOP-retrieval accuracy across Machines 1–5 &amp; LOTO, and shift handover-completeness.
+                </div>
+              ) : (
+                <div>
+                  <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: 16 }}>
+                    <div className="context-card" style={{ marginBottom: 0 }}>
+                      <div className="context-label">Hindi/Hinglish Latency</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#4ade80' }}>{evalReport.latency.p95Ms} ms (p95)</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>p50: {evalReport.latency.p50Ms} ms • Sub-second: {evalReport.latency.subSecondPass ? 'PASS' : 'FAIL'}</div>
+                    </div>
+                    <div className="context-card" style={{ marginBottom: 0 }}>
+                      <div className="context-label">SOP-Retrieval Accuracy</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#60a5fa' }}>{evalReport.sopRetrieval.accuracyPct}%</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.sopRetrieval.passed}/{evalReport.sopRetrieval.total} test cases matched Rank #1</div>
+                    </div>
+                    <div className="context-card" style={{ marginBottom: 0 }}>
+                      <div className="context-label">Handover Completeness</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#fbbf24' }}>{evalReport.handoverCompleteness.completenessPct}%</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Audited {evalReport.handoverCompleteness.workOrdersAudited} WOs &amp; {evalReport.handoverCompleteness.handoversAudited} handovers</div>
+                    </div>
+                  </div>
+
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Test Case</th>
+                        <th>Expected SOP</th>
+                        <th>Retrieved</th>
+                        <th>Latency</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {evalReport.sopRetrieval.cases.map((c, idx) => (
+                        <tr key={idx}>
+                          <td>{c.name}</td>
+                          <td style={{ fontFamily: 'monospace' }}>{c.expectedSop}</td>
+                          <td style={{ fontFamily: 'monospace' }}>{c.retrievedSop}</td>
+                          <td>{c.latencyMs} ms</td>
+                          <td><span className={`badge ${c.passed ? 'operational' : 'critical'}`}>{c.passed ? 'PASS' : 'FAIL'}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h2>Live CMMS API Connector</h2>
+                <span className={`pill ${cmmsConfig.configured ? 'live' : 'warn'}`}>
+                  {cmmsConfig.configured ? 'External CMMS Connected' : 'Built-in REST Mirror'}
+                </span>
+              </div>
+
+              <div className="context-card">
+                <div className="context-label">Active Sync Target</div>
+                <div style={{ fontSize: 13, wordBreak: 'break-all' }}>{cmmsConfig.url || '/api/cmms/work-orders'}</div>
+              </div>
+
+              <form onSubmit={saveCmmsEndpoint} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <label style={{ fontSize: 12, color: 'var(--text-muted)' }}>External CMMS REST / Webhook URL (e.g. UpKeep, Fiix, Odoo, SAP PM):</label>
+                <input
+                  id="cmms-url"
+                  name="cmmsUrl"
+                  className="text-input"
+                  placeholder="https://your-cmms-api.example.com/work-orders"
+                  value={cmmsUrlInput}
+                  onChange={(e) => setCmmsUrlInput(e.target.value)}
+                />
+                <input
+                  id="cmms-key"
+                  name="cmmsKey"
+                  type="password"
+                  className="text-input"
+                  placeholder="Optional Bearer Token / API Key"
+                  value={cmmsKeyInput}
+                  onChange={(e) => setCmmsKeyInput(e.target.value)}
+                />
+                <button className="btn primary" type="submit">
+                  <Link2 size={15} /> Save CMMS Endpoint
+                </button>
+              </form>
             </div>
           </div>
         )}

@@ -7,6 +7,8 @@ import { GoogleGenAI } from '@google/genai';
 import { readDb, writeDb, resetDb, appendAudit } from './db.js';
 import { SOP_DOCUMENTS, retrieveSops } from './rag.js';
 import { handleAgentTurn, executePendingAction } from './agent.js';
+import { getCmmsConfig, setCmmsConfig, syncWorkOrderToCmms } from './cmms.js';
+import { runValidationSuite } from './eval.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -40,6 +42,7 @@ app.get('/api/sops', (req, res) => {
 });
 
 app.post('/api/agent/turn', async (req, res) => {
+  const t0 = performance.now();
   try {
     const { message, sessionContext, apiKey } = req.body || {};
     if (!message || !String(message).trim()) {
@@ -50,14 +53,14 @@ app.post('/api/agent/turn', async (req, res) => {
       sessionContext: sessionContext || {},
       apiKeyOverride: apiKey || null,
     });
-    res.json(result);
+    res.json({ ...result, serverMs: +(performance.now() - t0).toFixed(2) });
   } catch (err) {
     console.error('Agent turn failed:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.post('/api/agent/confirm', (req, res) => {
+app.post('/api/agent/confirm', async (req, res) => {
   const { pendingAction, approved } = req.body || {};
   if (!pendingAction) {
     return res.status(400).json({ error: 'No pendingAction provided' });
@@ -75,7 +78,7 @@ app.post('/api/agent/confirm', (req, res) => {
       pendingAction: null,
     });
   }
-  const exec = executePendingAction(pendingAction);
+  const exec = await executePendingAction(pendingAction);
   res.json({ ...exec, pendingAction: null });
 });
 
@@ -110,6 +113,39 @@ app.post('/api/test-key', async (req, res) => {
   } catch (err) {
     res.json({ valid: false, status: 'error', message: err.message || 'API key test failed' });
   }
+});
+
+app.get('/api/cmms/config', (req, res) => {
+  res.json(getCmmsConfig());
+});
+
+app.post('/api/cmms/config', (req, res) => {
+  const { url, apiKey } = req.body || {};
+  res.json(setCmmsConfig({ url, apiKey }));
+});
+
+app.get('/api/cmms/work-orders', (req, res) => {
+  const db = readDb();
+  res.json({ count: db.workOrders.length, workOrders: db.workOrders });
+});
+
+app.post('/api/cmms/sync/:id', async (req, res) => {
+  const db = readDb();
+  const wo = db.workOrders.find((w) => w.id === req.params.id);
+  if (!wo) return res.status(404).json({ error: 'Work order not found' });
+  const syncRes = await syncWorkOrderToCmms(wo);
+  appendAudit(db, {
+    type: 'cmms',
+    action: 'manual_cmms_sync',
+    detail: `Synced ${wo.id} to ${syncRes.endpoint} (HTTP ${syncRes.statusCode})`,
+    txnId: wo.txnId,
+  });
+  writeDb(db);
+  res.json(syncRes);
+});
+
+app.get('/api/eval/run', (req, res) => {
+  res.json(runValidationSuite());
 });
 
 app.post('/api/reset', (req, res) => {

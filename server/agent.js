@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
 import { toolExecutors } from './tools.js';
+import { syncWorkOrderToCmms } from './cmms.js';
 
 const SAFETY_KEYWORDS = [
   'bypass',
@@ -36,7 +37,7 @@ function detectConfirmation(text) {
 }
 
 // Execute a confirmed pending action (Confirmation Gate!)
-export function executePendingAction(pendingAction) {
+export async function executePendingAction(pendingAction) {
   if (!pendingAction) return null;
 
   const { machineId, machineName, symptom, sopRef, priority } = pendingAction;
@@ -62,6 +63,16 @@ export function executePendingAction(pendingAction) {
     };
   }
 
+  const cmmsSync = await syncWorkOrderToCmms(woRes.workOrder);
+  const db = readDb();
+  appendAudit(db, {
+    type: 'cmms',
+    action: 'cmms_sync',
+    detail: `Synced ${woRes.workOrder.id} to ${cmmsSync.endpoint} (HTTP ${cmmsSync.statusCode})`,
+    txnId: woRes.txnId,
+  });
+  writeDb(db);
+
   const hoRes = toolExecutors.notify_next_shift({
     machineId,
     summary: `${woRes.workOrder.id} created for ${machineName} (${symptom}). Assigned to ${woRes.workOrder.assignedTeam} per ${sopRef}.`,
@@ -71,13 +82,14 @@ export function executePendingAction(pendingAction) {
     incident: incRes.incident,
     workOrder: woRes.workOrder,
     handover: hoRes.handover,
+    cmmsSync,
     txnId: woRes.txnId,
-    reply: `Done! Incident ${incRes.incident.id} and Work Order ${woRes.workOrder.id} created for ${machineName}, assigned to ${woRes.workOrder.assignedTeam}, and Shift B has been notified. Transaction ID: ${woRes.txnId}.`,
+    reply: `Done! Incident ${incRes.incident.id} and Work Order ${woRes.workOrder.id} created for ${machineName}, synced to CMMS (HTTP ${cmmsSync.statusCode}), assigned to ${woRes.workOrder.assignedTeam}, and Shift B notified. Transaction ID: ${woRes.txnId}.`,
   };
 }
 
 // Deterministic + Grounded Hinglish Agent (works 100% offline/without API key, and handles exact demo flow)
-function runDeterministicAgent({ message, sessionContext = {} }) {
+async function runDeterministicAgent({ message, sessionContext = {} }) {
   const q = (message || '').toLowerCase();
   const db = readDb();
 
@@ -85,7 +97,7 @@ function runDeterministicAgent({ message, sessionContext = {} }) {
   if (sessionContext.pendingAction) {
     const decision = detectConfirmation(message);
     if (decision === 'approve') {
-      const exec = executePendingAction(sessionContext.pendingAction);
+      const exec = await executePendingAction(sessionContext.pendingAction);
       return {
         mode: 'demo',
         reply: exec.reply,
@@ -285,7 +297,7 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
   // Always enforce hard safety guardrail & confirmation gate first
   if (detectSafetyHazard(message) || sessionContext.pendingAction) {
     // Let deterministic handler handle safety stop, barge-in correction, or yes/no confirmation reliably
-    const quick = runDeterministicAgent({ message, sessionContext });
+    const quick = await runDeterministicAgent({ message, sessionContext });
     if (quick.safetyAlert || quick.executedAction || (sessionContext.pendingAction && quick.pendingAction !== sessionContext.pendingAction)) {
       return quick;
     }
