@@ -181,7 +181,7 @@ export default function App() {
       });
       const data = await res.json();
       setPendingAction(null);
-      if (approved && data.workOrder) {
+      if (approved && data.workOrder && !data.duplicateDetected) {
         setLastActionText(`Created ${data.workOrder.id} (${data.txnId})`);
       } else {
         setLastActionText('Action cancelled by operator');

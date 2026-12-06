@@ -19,7 +19,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 8080;
 
-app.use(cors());
+if (process.env.NODE_ENV !== 'production') {
+  app.use(cors({ origin: ['http://localhost:5173', 'http://127.0.0.1:5173'] }));
+}
 app.use(express.json());
 
 app.get('/api/health', (req, res) => {
@@ -91,6 +93,10 @@ app.post('/api/agent/confirm', async (req, res) => {
 app.patch('/api/work-orders/:id', (req, res) => {
   const { id } = req.params;
   const { status } = req.body || {};
+  const allowedStatuses = ['pending_inspection', 'in_progress', 'completed'];
+  if (!allowedStatuses.includes(status)) {
+    return res.status(400).json({ error: 'Invalid work-order status.' });
+  }
   const db = readDb();
   const wo = db.workOrders.find((w) => w.id === id);
   if (!wo) return res.status(404).json({ error: 'Work order not found' });

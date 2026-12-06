@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { performance } from 'perf_hooks';
 import { GoogleGenAI, Type } from '@google/genai';
+import { randomUUID } from 'node:crypto';
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
 import { toolExecutors, findDuplicateWorkOrder } from './tools.js';
 import { syncWorkOrderToCmms } from './cmms.js';
@@ -32,6 +33,39 @@ export function updatePendingConfirmation(confirmationId, patch) {
   const updated = { ...existing, ...patch };
   pendingConfirmations.set(confirmationId, updated);
   return { confirmationId, ...updated };
+}
+
+const pendingConfirmations = new Map();
+
+function issueConfirmation(result) {
+  if (!result?.pendingAction) return result;
+  const confirmationId = randomUUID();
+  pendingConfirmations.set(confirmationId, {
+    action: structuredClone(result.pendingAction),
+    createdAt: Date.now(),
+  });
+  result.pendingAction = { ...result.pendingAction, confirmationId };
+  return result;
+}
+
+function trustedSessionContext(sessionContext = {}) {
+  const confirmationId = sessionContext.pendingAction?.confirmationId;
+  const stored = confirmationId ? pendingConfirmations.get(confirmationId) : null;
+  if (stored) pendingConfirmations.delete(confirmationId);
+  const validStored = stored && Date.now() - stored.createdAt <= 5 * 60 * 1000 ? stored : null;
+  return {
+    ...sessionContext,
+    pendingAction: validStored ? structuredClone(validStored.action) : null,
+  };
+}
+
+export function consumePendingConfirmation(confirmationId) {
+  if (!confirmationId || typeof confirmationId !== 'string') return null;
+  const stored = pendingConfirmations.get(confirmationId);
+  if (!stored) return null;
+  pendingConfirmations.delete(confirmationId);
+  if (Date.now() - stored.createdAt > 5 * 60 * 1000) return null;
+  return stored.action;
 }
 
 const SAFETY_KEYWORDS = [
@@ -99,9 +133,8 @@ export async function executePendingAction(pendingAction) {
   if (woRes.duplicateDetected) {
     return {
       duplicateDetected: true,
-      reply: `Wait — an open work order (${woRes.existingWorkOrder.id}) already exists for ${machineName} ("${woRes.existingWorkOrder.title}"). Should I update the shift handover instead instead of creating a duplicate?`,
-      txnId: incRes.txnId,
-      incident: incRes.incident,
+      reply: `An open work order (${woRes.existingWorkOrder.id}) already exists for ${machineName} ("${woRes.existingWorkOrder.title}"). No duplicate incident or work order was created.`,
+      workOrder: woRes.existingWorkOrder,
     };
   }
 
@@ -352,7 +385,7 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
   }
 
   if (!apiKey) {
-    return runDeterministicAgent({ message, sessionContext });
+    return issueConfirmation(runDeterministicAgent({ message, sessionContext }));
   }
 
   try {
@@ -512,6 +545,6 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
     };
   } catch (err) {
     console.error('Gemini API error, falling back to demo mode:', err.message);
-    return runDeterministicAgent({ message, sessionContext });
+    return issueConfirmation(runDeterministicAgent({ message, sessionContext }));
   }
 }
