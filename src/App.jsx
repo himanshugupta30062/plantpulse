@@ -229,19 +229,42 @@ export default function App() {
     rec.start();
   }
 
-  async function handleResetDemo() {
+  function handleNewChat() {
     stopSpeaking();
-    const res = await fetch('/api/reset', { method: 'POST' });
-    const data = await res.json();
-    setPlantState(data);
     setPendingAction(null);
     setActiveSources([]);
-    setActiveMachineId('M-04');
-    setLastActionText('Demo data reset');
+    setLatencyMs(null);
+    setLatencyBreakdown(null);
+    setLastActionText('Ready for operator voice input');
     setMessages([
       {
         role: 'agent',
-        text: 'Demo state reset. Ready for Machine 4 voice report in Hindi, Hinglish, or English.',
+        text: 'New session started. Speak in Hindi, Hinglish, or English—or click any demo step below.',
+      },
+    ]);
+  }
+
+  async function handleResetDemo() {
+    stopSpeaking();
+    try {
+      const res = await fetch('/api/reset', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        setPlantState(data);
+      }
+    } catch {
+      // Ignore if /api/reset is protected in production
+    }
+    setPendingAction(null);
+    setActiveSources([]);
+    setLatencyMs(null);
+    setLatencyBreakdown(null);
+    setActiveMachineId('M-04');
+    setLastActionText('Chat cleared');
+    setMessages([
+      {
+        role: 'agent',
+        text: 'Session cleared. Ready for Machine 4 voice report in Hindi, Hinglish, or English.',
       },
     ]);
   }
@@ -381,16 +404,21 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <strong>Voice-First Conversation (Hindi / Hinglish / English)</strong>
-                <select
-                  id="speech-lang"
-                  name="speechLang"
-                  value={speechLang}
-                  onChange={(e) => setSpeechLang(e.target.value)}
-                  style={{ background: '#152544', color: '#e2e8f0', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 10px', fontSize: 12 }}
-                >
-                  <option value="hi-IN">Mic: Hinglish / Hindi (hi-IN)</option>
-                  <option value="en-IN">Mic: English India (en-IN)</option>
-                </select>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <select
+                    id="speech-lang"
+                    name="speechLang"
+                    value={speechLang}
+                    onChange={(e) => setSpeechLang(e.target.value)}
+                    style={{ background: '#152544', color: '#e2e8f0', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 10px', fontSize: 12 }}
+                  >
+                    <option value="hi-IN">Mic: Hinglish / Hindi (hi-IN)</option>
+                    <option value="en-IN">Mic: English India (en-IN)</option>
+                  </select>
+                  <button className="btn" type="button" onClick={handleNewChat} style={{ padding: '4px 10px', fontSize: 12 }}>
+                    <RotateCcw size={13} /> New Chat
+                  </button>
+                </div>
               </div>
 
               <div className="chat-stream">
