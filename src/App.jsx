@@ -1746,12 +1746,159 @@ export default function App() {
         {/* SCREEN 6: VALIDATION & CMMS */}
         {activeTab === 'validation' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div className="panel quality-panel">
+
+            <section className="panel validation-welcome" aria-labelledby="validation-welcome-title">
+              <div className="quality-eyebrow">VALIDATION &amp; MAINTENANCE CONNECTION</div>
+              <h2 id="validation-welcome-title">Check PlantPulse and track maintenance transfers</h2>
+              <p className="validation-welcome-copy">
+                This page has two jobs: check how reliably the AI handles maintenance questions, and see whether confirmed work orders reach MaintainX. You do not need to run tests to report a machine issue.
+              </p>
+              <div className="validation-path">
+                <a href="#cmms-connection">
+                  <span className="validation-step">1</span>
+                  <span><strong>Maintenance connection</strong><small>See transfer results and open the linked MaintainX work order</small></span>
+                </a>
+                <a href="#ai-quality-checks">
+                  <span className="validation-step">2</span>
+                  <span><strong>AI quality checks</strong><small>Run built-in tests for procedures, safety examples and handovers</small></span>
+                </a>
+                <a href="#advanced-voice-tests">
+                  <span className="validation-step">3</span>
+                  <span><strong>Advanced voice tests</strong><small>Optional microphone and Gemini Live experiments</small></span>
+                </a>
+              </div>
+              <p className="validation-demo-note">
+                <strong>Prototype note:</strong> Sample plant records and demo CMMS entries are not live factory sensor readings. A transfer is confirmed only when an individual work order shows that the receiving system accepted it.
+              </p>
+            </section>
+
+            <div className="panel" id="cmms-connection">
+              <div className="panel-header">
+                <div>
+                  <h2>CMMS connection</h2>
+                  <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
+                    A CMMS (Computerized Maintenance Management System) is software used to track maintenance work. This section shows whether PlantPulse work orders are accepted by the plant’s maintenance system, such as MaintainX. A successful transfer confirms receipt by that system—not that a technician completed the repair.
+                  </p>
+                  <a
+                    className="btn primary"
+                    href="https://app.getmaintainx.com/workorders/132594382"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Open the linked MaintainX work order 132594382 in a new tab"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 7, marginTop: 12, textDecoration: 'none' }}
+                  >
+                    Open linked MaintainX work order ↗
+                  </a>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>
+                    Opens one specific MaintainX work order, not the full MaintainX dashboard.
+                  </div>
+                </div>
+                <span className={`pill ${cmmsConfig.verification === 'verified' ? 'live' : 'warn'}`}>
+                  {cmmsConfig.mode === 'sandbox'
+                    ? 'Demo mode · not an external system'
+                    : cmmsConfig.mode === 'maintainx_rest'
+                      ? 'MaintainX configured · verify on transfer'
+                      : cmmsConfig.mode === 'maintainx_not_configured'
+                        ? 'MaintainX selected · setup incomplete'
+                        : cmmsConfig.mode === 'external_webhook'
+                          ? 'External system configured · verify on transfer'
+                          : 'No maintenance system configured'}
+                </span>
+              </div>
+
+              <div className="context-card">
+                <strong>What this means</strong>
+                <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, marginTop: 6 }}>
+                  {cmmsConfig.description || 'PlantPulse has not confirmed a connection to an external maintenance system.'}
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 12 }}>
+                  <div>
+                    <div className="context-label">Selected system</div>
+                    <strong style={{ fontSize: 14 }}>{cmmsConfig.provider === 'maintainx' ? 'MaintainX' : cmmsConfig.mode === 'sandbox' ? 'PlantPulse demo sandbox' : cmmsConfig.mode === 'external_webhook' ? 'External CMMS / webhook' : 'Not configured'}</strong>
+                  </div>
+                  <div>
+                    <div className="context-label">Setup</div>
+                    <strong style={{ fontSize: 14 }}>{cmmsConfig.mode === 'sandbox' ? 'Demo environment' : cmmsConfig.mode === 'maintainx_rest' ? 'MaintainX selected' : cmmsConfig.mode === 'maintainx_not_configured' ? 'MaintainX needs setup' : cmmsConfig.mode === 'external_webhook' ? 'External system selected' : 'Not configured'}</strong>
+                  </div>
+                  <div>
+                    <div className="context-label">Verification</div>
+                    <strong style={{ fontSize: 14 }}>{cmmsConfig.verification === 'local_sandbox' ? 'Local demo only' : cmmsConfig.verification === 'not_verified' ? 'Not yet verified by a successful transfer' : cmmsConfig.verification === 'not_configured' ? 'Setup required' : 'Disabled'}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ marginTop: 14 }}>
+                <strong>Were maintenance tasks received?</strong>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, marginBottom: 10 }}>
+                  PlantPulse sends a task after you confirm it in Report Issue. This page shows whether the receiving system accepted it; it does not send it again.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {(plantState?.workOrders || []).map((workOrder) => {
+                    const sync = workOrder.cmmsSync;
+                    const accepted = Boolean(sync?.synced);
+                    const transferLabel = !sync ? 'No transfer recorded yet' : accepted ? 'Accepted by maintenance system' : 'Not accepted · review result';
+                    return (
+                      <div key={workOrder.id} className="context-card" style={{ marginBottom: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <strong>{workOrder.id} · {workOrder.machineName || workOrder.machineId}</strong>
+                            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>{workOrder.title}</div>
+                            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Assigned to {workOrder.assignedTeam || 'Team not assigned'} · Status: {String(workOrder.status || 'unknown').replaceAll('_', ' ')}</div>
+                          </div>
+                          <span className={`badge ${accepted ? 'operational' : 'warning'}`}>{transferLabel}</span>
+                        </div>
+                        {sync && (
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.5 }}>
+                            {sync.message || sync.error || (accepted ? 'The receiving system accepted this work order.' : 'The receiving system has not confirmed acceptance.')}
+                            {sync.externalId ? <div>Receiving-system reference: <strong>{sync.externalId}</strong></div> : null}
+                            {sync.statusCode ? <div>Response code: {sync.statusCode}</div> : null}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {(!plantState?.workOrders || plantState.workOrders.length === 0) && (
+                    <div className="context-card">
+                      <strong>No work orders to show yet</strong>
+                      <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>When a work order is created in PlantPulse Live, its transfer result will appear here.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {plantState?.cmmsRecords?.length > 0 && (
+                <details style={{ marginTop: 14 }}>
+                  <summary style={{ cursor: 'pointer', fontWeight: 600 }}>View demo-system records ({plantState.cmmsRecords.length})</summary>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                    {plantState.cmmsRecords.map((record) => (
+                      <div key={record.externalId} className="context-card" style={{ marginBottom: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                          <strong>{record.externalId}</strong>
+                          <span className="pill live">Accepted in demo</span>
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                          PlantPulse work order {record.sourceWorkOrderId} · {record.assetCode} · {record.assignedTeam}
+                        </div>
+                        <div style={{ fontSize: 13, marginTop: 5 }}>{record.summary}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>
+                          Created {new Date(record.createdAt).toLocaleString()}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 14, lineHeight: 1.5 }}>
+                A configured API key or address does not guarantee a successful connection. Look for “Accepted by maintenance system” on an individual work order before treating the transfer as complete. Demo sandbox records stay inside this prototype and are not sent to a factory system.
+              </p>
+            </div>
+
+            <div className="panel quality-panel" id="ai-quality-checks">
               <div className="quality-heading">
                 <div>
                   <span className="quality-eyebrow">SYSTEM CHECKS</span>
                   <h2>AI quality checks</h2>
-                  <p>Check how well PlantPulse finds the right maintenance procedure, handles safety examples and carries important details into shift handovers.</p>
+                  <p>Run a repeatable set of built-in examples to see whether PlantPulse finds the expected maintenance instructions, handles safety-sensitive questions carefully and keeps key details in shift handovers.</p>
                 </div>
                 <span className={`quality-status ${evalLoading ? 'is-running' : evalReport ? 'is-complete' : 'is-idle'}`}>
                   {evalLoading ? 'Running checks' : evalReport ? 'Results available' : 'Not run yet'}
@@ -1761,7 +1908,7 @@ export default function App() {
               <div className="quality-action-row">
                 <div>
                   <strong>Built-in test set</strong>
-                  <p>Runs 100 example questions and checks the handover records currently stored in this demo.</p>
+                  <p>Tests 100 built-in questions and reviews the handover records currently stored in this demo. It does not test live factory equipment.</p>
                 </div>
                 <button
                   className="btn primary quality-run-btn"
@@ -1790,7 +1937,7 @@ export default function App() {
                   <FlaskConical size={22} aria-hidden="true" />
                   <div>
                     <strong>{evalLoading ? 'Checking PlantPulse…' : 'No results yet'}</strong>
-                    <p>{evalLoading ? 'The built-in checks are running. Keep this page open.' : 'Run the checks to see procedure-finding results, safety-example performance and shift-handover coverage.'}</p>
+                    <p>{evalLoading ? 'The built-in checks are running. Keep this page open.' : 'Choose “Run quality checks” to review the built-in test results. This is an optional system check, not part of the normal machine-issue reporting process.'}</p>
                   </div>
                 </div>
               ) : (
@@ -1936,7 +2083,7 @@ export default function App() {
               )}
             </div>
 
-            <details className="panel">
+            <details className="panel" id="advanced-voice-tests">
               <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Advanced voice testing (optional) — test microphone recognition and Gemini Live response</summary>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
             <div className="panel">
@@ -2168,113 +2315,6 @@ export default function App() {
               </div>
             </details>
 
-            <div className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2>CMMS connection</h2>
-                  <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
-                    A CMMS (Computerized Maintenance Management System) is software used to track maintenance work. This section shows whether PlantPulse work orders are accepted by the plant’s maintenance system, such as MaintainX. A successful transfer confirms receipt by that system—not that a technician completed the repair.
-                  </p>
-                </div>
-                <span className={`pill ${cmmsConfig.verification === 'verified' ? 'live' : 'warn'}`}>
-                  {cmmsConfig.mode === 'sandbox'
-                    ? 'Demo mode · not an external system'
-                    : cmmsConfig.mode === 'maintainx_rest'
-                      ? 'MaintainX configured · verify on transfer'
-                      : cmmsConfig.mode === 'maintainx_not_configured'
-                        ? 'MaintainX selected · setup incomplete'
-                        : cmmsConfig.mode === 'external_webhook'
-                          ? 'External system configured · verify on transfer'
-                          : 'No maintenance system configured'}
-                </span>
-              </div>
-
-              <div className="context-card">
-                <strong>What this means</strong>
-                <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, marginTop: 6 }}>
-                  {cmmsConfig.description || 'PlantPulse has not confirmed a connection to an external maintenance system.'}
-                </p>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 12 }}>
-                  <div>
-                    <div className="context-label">Selected system</div>
-                    <strong style={{ fontSize: 14 }}>{cmmsConfig.provider === 'maintainx' ? 'MaintainX' : cmmsConfig.mode === 'sandbox' ? 'PlantPulse demo sandbox' : cmmsConfig.mode === 'external_webhook' ? 'External CMMS / webhook' : 'Not configured'}</strong>
-                  </div>
-                  <div>
-                    <div className="context-label">Setup</div>
-                    <strong style={{ fontSize: 14 }}>{cmmsConfig.mode === 'sandbox' ? 'Demo environment' : cmmsConfig.mode === 'maintainx_rest' ? 'MaintainX selected' : cmmsConfig.mode === 'maintainx_not_configured' ? 'MaintainX needs setup' : cmmsConfig.mode === 'external_webhook' ? 'External system selected' : 'Not configured'}</strong>
-                  </div>
-                  <div>
-                    <div className="context-label">Verification</div>
-                    <strong style={{ fontSize: 14 }}>{cmmsConfig.verification === 'local_sandbox' ? 'Local demo only' : cmmsConfig.verification === 'not_verified' ? 'Not yet verified by a successful transfer' : cmmsConfig.verification === 'not_configured' ? 'Setup required' : 'Disabled'}</strong>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ marginTop: 14 }}>
-                <strong>Were maintenance tasks received?</strong>
-                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, marginBottom: 10 }}>
-                  PlantPulse sends a task after you confirm it in Report Issue. This page shows whether the receiving system accepted it; it does not send it again.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {(plantState?.workOrders || []).map((workOrder) => {
-                    const sync = workOrder.cmmsSync;
-                    const accepted = Boolean(sync?.synced);
-                    const transferLabel = !sync ? 'No transfer recorded yet' : accepted ? 'Accepted by maintenance system' : 'Not accepted · review result';
-                    return (
-                      <div key={workOrder.id} className="context-card" style={{ marginBottom: 0 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <strong>{workOrder.id} · {workOrder.machineName || workOrder.machineId}</strong>
-                            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>{workOrder.title}</div>
-                            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Assigned to {workOrder.assignedTeam || 'Team not assigned'} · Status: {String(workOrder.status || 'unknown').replaceAll('_', ' ')}</div>
-                          </div>
-                          <span className={`badge ${accepted ? 'operational' : 'warning'}`}>{transferLabel}</span>
-                        </div>
-                        {sync && (
-                          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.5 }}>
-                            {sync.message || sync.error || (accepted ? 'The receiving system accepted this work order.' : 'The receiving system has not confirmed acceptance.')}
-                            {sync.externalId ? <div>Receiving-system reference: <strong>{sync.externalId}</strong></div> : null}
-                            {sync.statusCode ? <div>Response code: {sync.statusCode}</div> : null}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {(!plantState?.workOrders || plantState.workOrders.length === 0) && (
-                    <div className="context-card">
-                      <strong>No work orders to show yet</strong>
-                      <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>When a work order is created in PlantPulse Live, its transfer result will appear here.</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {plantState?.cmmsRecords?.length > 0 && (
-                <details style={{ marginTop: 14 }}>
-                  <summary style={{ cursor: 'pointer', fontWeight: 600 }}>View demo-system records ({plantState.cmmsRecords.length})</summary>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
-                    {plantState.cmmsRecords.map((record) => (
-                      <div key={record.externalId} className="context-card" style={{ marginBottom: 0 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                          <strong>{record.externalId}</strong>
-                          <span className="pill live">Accepted in demo</span>
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                          PlantPulse work order {record.sourceWorkOrderId} · {record.assetCode} · {record.assignedTeam}
-                        </div>
-                        <div style={{ fontSize: 13, marginTop: 5 }}>{record.summary}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>
-                          Created {new Date(record.createdAt).toLocaleString()}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              )}
-              <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 14, lineHeight: 1.5 }}>
-                A configured API key or address does not guarantee a successful connection. Look for “Accepted by maintenance system” on an individual work order before treating the transfer as complete. Demo sandbox records stay inside this prototype and are not sent to a factory system.
-              </p>
-            </div>
           </div>
         )}
       </main>
