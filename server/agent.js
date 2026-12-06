@@ -372,7 +372,12 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
   }
 
   if (!apiKey) {
-    return runDeterministicAgent({ message, sessionContext });
+    const fallback = await runDeterministicAgent({ message, sessionContext });
+    return {
+      ...fallback,
+      mode: 'demo_no_key',
+      warning: 'Gemini is not configured on the server. This response used the deterministic demo assistant.',
+    };
   }
 
   try {
@@ -531,7 +536,12 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
       ragMs: +ragMs.toFixed(1),
     };
   } catch (err) {
-    console.error('Gemini API error, falling back to demo mode:', err.message);
-    return runDeterministicAgent({ message, sessionContext });
+    console.error('Gemini API error; using deterministic fallback:', err);
+    const fallback = await runDeterministicAgent({ message, sessionContext });
+    return {
+      ...fallback,
+      mode: 'demo_fallback',
+      warning: `Gemini request failed (${err.status || err.statusCode || 'unknown error'}). This response used the deterministic demo assistant.`,
+    };
   }
 }

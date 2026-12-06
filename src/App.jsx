@@ -211,7 +211,7 @@ export default function App() {
     }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'en-IN';
+    utter.lang = /[\\u0900-\\u097F]/.test(text) ? 'hi-IN' : 'en-IN';
     utter.rate = 1.02;
     utter.onstart = () => hooks.onStart?.(performance.now());
     utter.onerror = (event) => hooks.onError?.(event.error || 'speech_synthesis_error');
@@ -268,6 +268,7 @@ export default function App() {
       fieldTest: getVoiceTestMetadata(),
       recognitionStartedAt: performance.now(),
       transcript: '',
+      finalTranscript: '',
       transcriptReadyAt: null,
       error: null,
       finished: false,
@@ -282,7 +283,10 @@ export default function App() {
     }
 
     rec.onresult = (event) => {
-      run.transcript = Array.from(event.results)
+      const results = Array.from(event.results);
+      run.transcript = results.map((result) => result[0]?.transcript || '').join(' ').trim();
+      run.finalTranscript = results
+        .filter((result) => result.isFinal)
         .map((result) => result[0]?.transcript || '')
         .join(' ')
         .trim();
@@ -291,9 +295,6 @@ export default function App() {
 
     rec.onerror = (event) => {
       run.error = event.error || 'speech_recognition_error';
-      if (expectedText) {
-        setVoiceBenchmarkError(`Speech recognition failed: ${run.error}`);
-      }
     };
 
     rec.onend = () => {
@@ -304,10 +305,15 @@ export default function App() {
       recognitionRef.current = null;
       const speechLevels = stopVoiceMeter();
 
-      if (!run.transcript) {
+      const transcript = run.finalTranscript || (run.error ? '' : run.transcript);
+      if (!transcript) {
+        const reason = run.error
+          ? `Microphone transcription failed (${run.error}). Check microphone permission, network access, and browser speech support, then try again.`
+          : 'No final transcript was received. Speak a complete sentence, wait briefly, and try again.';
+        setMessages((previous) => [...previous, { role: 'safety', text: reason }]);
         if (expectedText) {
           setVoiceBenchmarkStatus('error');
-          setVoiceBenchmarkError(run.error ? `Speech recognition failed: ${run.error}` : 'No transcript was returned. Try again closer to the microphone.');
+          setVoiceBenchmarkError(reason);
         }
         return;
       }
@@ -316,7 +322,7 @@ export default function App() {
         setVoiceBenchmarkStatus('processing');
         setVoiceBenchmarkError('');
       }
-      sendMessage(run.transcript, {
+      sendMessage(transcript, {
         runId: `voice-${Math.round(run.recognitionStartedAt)}`,
         expectedText,
         ambientNoise,
@@ -506,7 +512,13 @@ export default function App() {
           },
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `PlantPulse request failed (HTTP ${res.status}).`);
+      }
+      if (typeof data.reply !== 'string' || !data.reply.trim()) {
+        throw new Error('PlantPulse returned an empty response. Please retry your voice request.');
+      }
       const responseReceivedAt = performance.now();
       setLatencyMs(Math.round(responseReceivedAt - t0));
       setLatencyBreakdown({
@@ -531,7 +543,7 @@ export default function App() {
         ...prev,
         {
           role: data.safetyAlert ? 'safety' : 'agent',
-          text: data.reply,
+          text: data.warning ? `${data.reply}\n\n⚠️ ${data.warning}` : data.reply,
           txnId: data.txnId,
           mode: data.mode,
         },
@@ -630,11 +642,16 @@ export default function App() {
       } : {});
       await refreshState();
     } catch (err) {
+      const message = err.message || 'Connection error reaching PlantPulse API.';
       if (voiceRun?.mode === 'gemini_live') {
         setLiveBenchmarkStatus('error');
-        setLiveBenchmarkError('Could not send the Gemini Live transcript to the PlantPulse agent.');
+        setLiveBenchmarkError(message);
       }
-      setMessages((prev) => [...prev, { role: 'safety', text: 'Connection error reaching PlantPulse API.' }]);
+      if (voiceRun?.expectedText) {
+        setVoiceBenchmarkStatus('error');
+        setVoiceBenchmarkError(message);
+      }
+      setMessages((prev) => [...prev, { role: 'safety', text: message }]);
     } finally {
       setLoading(false);
     }
