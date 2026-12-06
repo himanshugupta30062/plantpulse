@@ -6,10 +6,19 @@ const runtimeCmmsConfig = {
 
 export function getCmmsConfig() {
   const configured = Boolean(runtimeCmmsConfig.url);
+  let displayUrl = '/api/cmms/work-orders';
+  if (configured) {
+    try {
+      const parsed = new URL(runtimeCmmsConfig.url);
+      displayUrl = `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      displayUrl = 'Configured endpoint';
+    }
+  }
   return {
     configured,
     mode: configured ? 'external_webhook' : 'local_mirror',
-    url: configured ? runtimeCmmsConfig.url : '/api/cmms/work-orders',
+    url: displayUrl,
     verification: configured ? 'not_verified' : 'local_only',
   };
 }
