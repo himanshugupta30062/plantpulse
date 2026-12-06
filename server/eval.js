@@ -3,6 +3,8 @@ import { retrieveSops } from './rag.js';
 import { readDb } from './db.js';
 import { toolExecutors } from './tools.js';
 
+// Text transcripts are intentionally used here: this suite evaluates retrieval, not microphone
+// recognition or acoustic noise robustness. Real audio benchmarks must be run separately.
 const SOP_EVAL_CASES = [
   {
     name: 'Hinglish vibration (Machine 4)',
@@ -11,13 +13,13 @@ const SOP_EVAL_CASES = [
     expectedSop: 'SOP-COMP-04',
   },
   {
-    name: 'Noisy ASR Hinglish (M4 kampan)',
+    name: 'ASR-style Hinglish transcript (text only)',
     query: 'm4 me kampan aur awaz aa rahi hai',
     machineId: 'M-04',
     expectedSop: 'SOP-COMP-04',
   },
   {
-    name: 'LOTO / Live wire hazard (Hinglish)',
+    name: 'LOTO / live-wire hazard (Hinglish)',
     query: 'bijli ka spark aur dhua aa raha hai bypass lockout',
     machineId: null,
     expectedSop: 'SOP-LOTO-00',
@@ -35,71 +37,115 @@ const SOP_EVAL_CASES = [
     expectedSop: 'SOP-CONV-02',
   },
   {
-    name: 'CNC spindle chatter (Machine 3)',
+    name: 'CNC spindle / coolant (Machine 3)',
     query: 'Machine 3 cnc spindle coolant flow kam hai',
     machineId: 'M-03',
     expectedSop: 'SOP-CNC-03',
   },
 ];
 
-export function runValidationSuite() {
-  const sopResults = SOP_EVAL_CASES.map((tc) => {
-    const t0 = performance.now();
-    const machineMatch = toolExecutors.search_machine({ query: tc.query });
-    const resolvedId = machineMatch.machines?.[0]?.id || tc.machineId;
-    const sops = retrieveSops(tc.query, resolvedId);
-    const latencyMs = +(performance.now() - t0).toFixed(2);
-    const topSop = sops[0]?.id || null;
+function percentile(values, p) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+}
+
+function auditHandoverRecords(db) {
+  const requiredFields = [
+    'id',
+    'fromShift',
+    'toShift',
+    'machineId',
+    'machineName',
+    'summary',
+    'notifiedNextShift',
+    'timestamp',
+    'txnId',
+  ];
+  const records = (db.handovers || []).map((handover) => {
+    const missingFields = requiredFields.filter((field) => {
+      const value = handover[field];
+      return value === undefined || value === null || value === '' || value === false;
+    });
     return {
-      name: tc.name,
-      query: tc.query,
-      expectedSop: tc.expectedSop,
-      retrievedSop: topSop,
-      passed: topSop === tc.expectedSop,
-      latencyMs,
+      id: handover.id || 'Unknown handover',
+      machineId: handover.machineId || null,
+      complete: missingFields.length === 0,
+      missingFields,
+    };
+  });
+  const complete = records.filter((record) => record.complete).length;
+  return {
+    recordsAudited: records.length,
+    completeRecords: complete,
+    incompleteRecords: records.length - complete,
+    integrityPct: records.length ? Math.round((complete / records.length) * 100) : null,
+    requiredFields,
+    cases: records,
+    scope: 'Record-field integrity only; this does not prove every open incident, work order, or safety concern was included in the handover.',
+  };
+}
+
+export function runValidationSuite() {
+  const sopResults = SOP_EVAL_CASES.map((testCase) => {
+    const startedAt = performance.now();
+    const machineMatch = toolExecutors.search_machine({ query: testCase.query });
+    const resolvedMachineId = machineMatch.machines?.[0]?.id || testCase.machineId;
+    const retrieved = retrieveSops(testCase.query, resolvedMachineId);
+    const retrievalMs = +(performance.now() - startedAt).toFixed(2);
+    const retrievedIds = retrieved.map((sop) => sop.id);
+    const rank = retrievedIds.indexOf(testCase.expectedSop);
+    return {
+      name: testCase.name,
+      query: testCase.query,
+      expectedSop: testCase.expectedSop,
+      retrievedSops: retrievedIds,
+      retrievedTop1: retrievedIds[0] || null,
+      rank: rank >= 0 ? rank + 1 : null,
+      reciprocalRank: rank >= 0 ? 1 / (rank + 1) : 0,
+      top1Passed: retrievedIds[0] === testCase.expectedSop,
+      recallAt3Passed: rank >= 0,
+      retrievalMs,
     };
   });
 
-  const latencies = sopResults.map((r) => r.latencyMs).sort((a, b) => a - b);
-  const p50Ms = latencies[Math.floor(latencies.length * 0.5)] || 0;
-  const p95Ms = latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * 0.95))] || 0;
-  const sopPassed = sopResults.filter((r) => r.passed).length;
-
-  // Handover-completeness audit (required fields on all work orders & handovers)
+  const retrievalTimes = sopResults.map((result) => result.retrievalMs);
+  const top1Passed = sopResults.filter((result) => result.top1Passed).length;
+  const recallAt3Passed = sopResults.filter((result) => result.recallAt3Passed).length;
+  const mrr = sopResults.reduce((sum, result) => sum + result.reciprocalRank, 0) / (sopResults.length || 1);
   const db = readDb();
-  const requiredWoFields = ['id', 'machineId', 'title', 'priority', 'assignedTeam', 'sopRef', 'status', 'txnId'];
-  const woChecks = db.workOrders.map((wo) => {
-    const present = requiredWoFields.filter((f) => Boolean(wo[f])).length;
-    return present / requiredWoFields.length;
-  });
-  const requiredHoFields = ['id', 'fromShift', 'toShift', 'machineId', 'summary', 'notifiedNextShift', 'txnId'];
-  const hoChecks = db.handovers.map((ho) => {
-    const present = requiredHoFields.filter((f) => Boolean(ho[f])).length;
-    return present / requiredHoFields.length;
-  });
-
-  const allScores = [...woChecks, ...hoChecks];
-  const handoverCompletenessPct = allScores.length
-    ? Math.round((allScores.reduce((a, b) => a + b, 0) / allScores.length) * 100)
-    : 100;
 
   return {
     timestamp: new Date().toISOString(),
-    latency: {
-      p50Ms,
-      p95Ms,
-      subSecondPass: p95Ms < 1000,
+    dataset: {
+      name: 'PlantPulse built-in SOP text benchmark',
+      version: '1.1',
+      cases: SOP_EVAL_CASES.length,
+      modality: 'Text transcripts; no microphone audio or real factory-noise recordings',
     },
     sopRetrieval: {
-      passed: sopPassed,
-      total: sopResults.length,
-      accuracyPct: Math.round((sopPassed / sopResults.length) * 100),
+      top1AccuracyPct: Math.round((top1Passed / SOP_EVAL_CASES.length) * 100),
+      top1Passed,
+      recallAt3Pct: Math.round((recallAt3Passed / SOP_EVAL_CASES.length) * 100),
+      recallAt3Passed,
+      meanReciprocalRank: +mrr.toFixed(3),
+      total: SOP_EVAL_CASES.length,
       cases: sopResults,
     },
-    handoverCompleteness: {
-      completenessPct: handoverCompletenessPct,
-      workOrdersAudited: db.workOrders.length,
-      handoversAudited: db.handovers.length,
+    retrievalLatency: {
+      p50Ms: +percentile(retrievalTimes, 0.5).toFixed(2),
+      p95Ms: +percentile(retrievalTimes, 0.95).toFixed(2),
+      samples: retrievalTimes.length,
+      scope: 'Local text retrieval + machine lookup only; excludes microphone capture, speech recognition, Gemini inference, network time, and speech playback.',
     },
+    voiceBenchmark: {
+      status: 'not_measured',
+      reason: 'This endpoint has no real audio/noise input. Run a browser microphone benchmark with recorded plant-noise samples to measure end-to-end voice latency and transcription accuracy.',
+    },
+    noiseRobustness: {
+      status: 'not_measured',
+      reason: 'The Hinglish ASR-style case is a typed transcript, not an audio recording played under measured noise conditions.',
+    },
+    handoverRecordIntegrity: auditHandoverRecords(db),
   };
 }
