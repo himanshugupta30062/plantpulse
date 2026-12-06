@@ -202,14 +202,14 @@ app.get('/api/cmms/records', (req, res) => {
   res.json({ count: (db.cmmsRecords || []).length, records: db.cmmsRecords || [] });
 });
 
-app.post('/api/cmms/sync/:id', async (req, res) => {
-  const db = readDb();
-  const wo = db.workOrders.find((w) => w.id === req.params.id);
-  if (!wo) return res.status(404).json({ error: 'Work order not found' });
-  const syncRes = await syncWorkOrderToCmms(wo, { records: db.cmmsRecords || [] });
-  persistCmmsSync(db, wo, syncRes);
-  writeDb(db);
-  res.status(syncRes.synced ? 200 : 502).json(syncRes);
+// Direct CMMS sync is intentionally disabled: it bypasses the operator confirmation
+// gate enforced by /api/agent/confirm. Work orders are synced only after an approved
+// pending action is consumed by executePendingAction().
+app.post('/api/cmms/sync/:id', (req, res) => {
+  res.status(403).json({
+    error: 'Direct CMMS sync is disabled. Use the PlantPulse operator-confirmation workflow.',
+    code: 'OPERATOR_CONFIRMATION_REQUIRED',
+  });
 });
 
 app.get('/api/eval/run', (req, res) => {
