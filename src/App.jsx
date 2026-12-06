@@ -21,7 +21,7 @@ import {
 
 const TABS = [
   { id: 'live', num: 1, label: 'PlantPulse Live', icon: Mic },
-  { id: 'machines', num: 2, label: 'Machine Intelligence', icon: Cpu },
+  { id: 'machines', num: 2, label: 'Plant Overview', icon: Cpu },
   { id: 'workorders', num: 3, label: 'Work Orders', icon: Wrench },
   { id: 'handover', num: 4, label: 'Shift Handover', icon: ArrowRightLeft },
   { id: 'activity', num: 5, label: 'Agent Activity', icon: Activity },
@@ -73,6 +73,7 @@ export default function App() {
   const [keyStatus, setKeyStatus] = useState(null);
   const [speechLang, setSpeechLang] = useState('en-IN');
   const [sopFilter, setSopFilter] = useState('');
+  const [selectedMachineId, setSelectedMachineId] = useState('M-04');
   const [evalReport, setEvalReport] = useState(null);
   const [cmmsConfig, setCmmsConfig] = useState({ configured: false, url: '' });
   const [cmmsSyncResults, setCmmsSyncResults] = useState({});
@@ -1241,49 +1242,143 @@ export default function App() {
           </div>
         )}
 
-        {/* SCREEN 2: MACHINE INTELLIGENCE */}
+        {/* SCREEN 2: PLANT OVERVIEW */}
         {activeTab === 'machines' && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
-              <h2>Machine Intelligence &amp; Approved SOPs</h2>
-              <input
-                className="text-input"
-                style={{ maxWidth: 320 }}
-                placeholder="Filter SOPs (e.g. vibration, hydraulic, LOTO)..."
-                value={sopFilter}
-                onChange={(e) => setSopFilter(e.target.value)}
-              />
-            </div>
-            <div className="grid-cards" style={{ marginBottom: 24 }}>
-              {plantState?.machines?.map((m) => (
-                <div key={m.id} className="panel">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                    <strong>{m.name} ({m.id})</strong>
-                    <span className={`badge ${m.status}`}>{m.status.replace('_', ' ')}</span>
+            <div style={{ marginBottom: 20 }}>
+              <h2 style={{ marginBottom: 6 }}>Plant Overview</h2>
+              <p style={{ color: 'var(--text-muted)', fontSize: 14, lineHeight: 1.5 }}>
+                Explore registered machines, review their demo health status, and find approved maintenance procedures.
+              </p>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+                {[
+                  { label: 'Operational', count: plantState?.machines?.filter((m) => m.status === 'operational').length || 0, color: 'var(--status-success-text)' },
+                  { label: 'Needs attention', count: plantState?.machines?.filter((m) => m.status === 'warning').length || 0, color: 'var(--status-warning-text)' },
+                  { label: 'Maintenance scheduled', count: plantState?.machines?.filter((m) => m.status === 'maintenance_scheduled').length || 0, color: 'var(--status-info-text)' },
+                ].map((item) => (
+                  <div key={item.label} className="panel" style={{ padding: '12px 16px', minWidth: 150, flex: '1 1 150px' }}>
+                    <div style={{ fontSize: 24, fontWeight: 750, color: item.color }}>{item.count}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{item.label}</div>
                   </div>
-                  <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>{m.fullName}</div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{m.line} • {m.team}</div>
-                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{m.specs}</div>
-                </div>
-              ))}
+                ))}
+              </div>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 10 }}>
+                Demo plant data · Statuses are sample records, not live sensor readings.
+              </p>
             </div>
 
-            <div className="panel">
+            <div className="panel" style={{ marginBottom: 20 }}>
               <div className="panel-header">
-                <strong>Approved SOP Knowledge Base (RAG Sources)</strong>
+                <div>
+                  <h3 style={{ marginBottom: 3 }}>Your machines</h3>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Select a machine to see its specifications and maintenance history.</p>
+                </div>
+                <span className="pill">{plantState?.machines?.length || 0} registered</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {plantState?.sops
-                  ?.filter((s) => !sopFilter || JSON.stringify(s).toLowerCase().includes(sopFilter.toLowerCase()))
-                  .map((sop) => (
-                    <div key={sop.id} className="context-card" style={{ marginBottom: 0 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                        <strong>{sop.id} — {sop.title}</strong>
-                        <span className="pill">{sop.section}</span>
-                      </div>
-                      <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{sop.content}</div>
+              {plantState?.machines?.length ? (
+                <div className="grid-cards">
+                  {plantState.machines.map((m) => {
+                    const selected = selectedMachineId === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className="panel"
+                        aria-pressed={selected}
+                        onClick={() => setSelectedMachineId(m.id)}
+                        style={{
+                          textAlign: 'left',
+                          color: 'var(--text)',
+                          cursor: 'pointer',
+                          border: selected ? '1px solid var(--blue-bright)' : '1px solid var(--border)',
+                          background: selected ? 'var(--bg-card)' : 'var(--bg-panel)',
+                          boxShadow: selected ? '0 0 0 2px rgba(59,130,246,.14)' : 'none',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 8, alignItems: 'center' }}>
+                          <strong>{m.name}</strong>
+                          <span className={`badge ${m.status}`}>{m.status.replaceAll('_', ' ')}</span>
+                        </div>
+                        <div style={{ fontSize: 15, fontWeight: 650, marginBottom: 5 }}>{m.fullName}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{m.line}</div>
+                        <div style={{ fontSize: 12, color: 'var(--blue-bright)', marginTop: 12 }}>{selected ? 'Currently selected' : 'View machine details →'}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Machine information is loading. Please try again in a moment.</p>
+              )}
+            </div>
+
+            {(() => {
+              const machine = plantState?.machines?.find((m) => m.id === selectedMachineId);
+              if (!machine) return null;
+              const incidents = (plantState?.incidents || []).filter((item) => item.machineId === machine.id);
+              const workOrders = (plantState?.workOrders || []).filter((item) => item.machineId === machine.id);
+              return (
+                <div className="panel" style={{ marginBottom: 20 }}>
+                  <div className="panel-header">
+                    <div>
+                      <h3>{machine.name} · {machine.fullName}</h3>
+                      <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 4 }}>{machine.line} · {machine.team}</p>
                     </div>
-                  ))}
+                    <span className={`badge ${machine.status}`}>{machine.status.replaceAll('_', ' ')}</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+                    <div className="context-card" style={{ marginBottom: 0 }}>
+                      <strong style={{ fontSize: 12 }}>Machine specifications</strong>
+                      <p style={{ fontSize: 13, lineHeight: 1.5, marginTop: 6 }}>{machine.specs}</p>
+                    </div>
+                    <div className="context-card" style={{ marginBottom: 0 }}>
+                      <strong style={{ fontSize: 12 }}>Last recorded inspection</strong>
+                      <p style={{ fontSize: 13, marginTop: 6 }}>{machine.lastInspected ? new Date(machine.lastInspected).toLocaleString() : 'Not recorded'}</p>
+                      <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>Sample maintenance record, not a live inspection.</p>
+                    </div>
+                    <div className="context-card" style={{ marginBottom: 0 }}>
+                      <strong style={{ fontSize: 12 }}>Maintenance history</strong>
+                      <p style={{ fontSize: 13, marginTop: 6 }}>{incidents.length} incident{incidents.length === 1 ? '' : 's'} · {workOrders.length} work order{workOrders.length === 1 ? '' : 's'}</p>
+                      {[...incidents.slice(0, 2).map((item) => item.symptom), ...workOrders.slice(0, 2).map((item) => item.title)].map((label, index) => (
+                        <p key={index} style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>{label}</p>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="panel">
+              <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <h3 style={{ marginBottom: 3 }}>Maintenance procedures</h3>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Approved instructions for inspections, troubleshooting and safety.</p>
+                </div>
+                <input
+                  className="text-input"
+                  aria-label="Search maintenance procedures"
+                  style={{ maxWidth: 320 }}
+                  placeholder="Search e.g. compressor, vibration, LOTO"
+                  value={sopFilter}
+                  onChange={(e) => setSopFilter(e.target.value)}
+                />
+              </div>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 12 }}>
+                SOP means Standard Operating Procedure — a documented, approved way to perform a task safely.
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {plantState?.sops?.filter((s) => !sopFilter || JSON.stringify(s).toLowerCase().includes(sopFilter.toLowerCase())).map((sop) => (
+                  <div key={sop.id} className="context-card" style={{ marginBottom: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+                      <strong>{sop.id} — {sop.title}</strong>
+                      <span className="pill">{sop.section}</span>
+                    </div>
+                    <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{sop.content}</div>
+                  </div>
+                ))}
+                {!plantState?.sops?.length && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Approved maintenance procedures are loading.</p>}
+                {plantState?.sops?.length > 0 && !plantState.sops.some((s) => !sopFilter || JSON.stringify(s).toLowerCase().includes(sopFilter.toLowerCase())) && (
+                  <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No procedures match “{sopFilter}”. Try a machine name or fault type.</p>
+                )}
               </div>
             </div>
           </div>
