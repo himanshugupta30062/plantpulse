@@ -129,22 +129,51 @@ export async function retrieveSopsVector(query, machineId = null, apiKey = null)
   }
 }
 
-// Fast cross-language keyword + machine-aware scoring for grounded RAG retrieval
+// Normalize punctuation and spacing while retaining Devanagari and Latin words.
+function normalizeQuery(value) {
+  return String(value || '')
+    .normalize('NFKC')
+    .toLocaleLowerCase('en')
+    .replace(/[’']/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+const HIGH_RISK_TERMS = [
+  'spark', 'chingari', 'चिंगारी', 'smoke', 'dhua', 'धुआ', 'shock',
+  'electric shock', 'current', 'bijli', 'बिजली', 'fire', 'aag', 'आग',
+  'bypass', 'live wire', 'live equipment', 'burning smell',
+];
+
+function hasPhrase(query, phrase) {
+  const normalizedPhrase = normalizeQuery(phrase);
+  return normalizedPhrase.length > 0 && ` ${query} `.includes(` ${normalizedPhrase} `);
+}
+
+// Deterministic cross-language retrieval used by offline mode and as the Gemini fallback.
 export function retrieveSops(query, machineId = null) {
-  const q = (query || '').toLowerCase();
+  const normalizedQuery = normalizeQuery(query);
+  if (!normalizedQuery) return [];
+
+  const highRisk = HIGH_RISK_TERMS.some((term) => hasPhrase(normalizedQuery, term));
   const scored = SOP_DOCUMENTS.map((doc) => {
-    let score = 0;
-    if (machineId && doc.machineId === machineId) score += 5;
-    if (doc.machineId === 'ALL' && (q.includes('live') || q.includes('spark') || q.includes('smoke') || q.includes('loto') || q.includes('bypass') || q.includes('shock') || q.includes('dhua') || q.includes('bijli'))) {
-      score += 8;
-    }
-    for (const kw of doc.keywords) {
-      if (q.includes(kw)) score += 2;
-    }
+    const matchedKeywords = doc.keywords.filter((keyword) => hasPhrase(normalizedQuery, keyword));
+    let score = matchedKeywords.reduce((total, keyword) => {
+      const normalizedKeyword = normalizeQuery(keyword);
+      return total + (normalizedKeyword.includes(' ') ? 3 : 2);
+    }, 0);
+
+    // Machine context disambiguates a symptom match; it cannot invent a match on its own.
+    if (score > 0 && machineId && doc.machineId === machineId) score += 3;
+
+    // Safety guidance outranks equipment-specific troubleshooting for high-risk reports.
+    if (highRisk && doc.id === 'SOP-LOTO-00') score += 100;
+
     return { doc, score };
   })
     .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => b.score - a.score || a.doc.id.localeCompare(b.doc.id));
 
-  return scored.slice(0, 3).map((s) => s.doc);
+  return scored.slice(0, 3).map((item) => item.doc);
 }
