@@ -126,7 +126,7 @@ export async function executePendingAction(pendingAction) {
   appendAudit(db, {
     type: 'cmms',
     action: 'cmms_sync',
-    detail: `Synced ${woRes.workOrder.id} to ${cmmsSync.endpoint} (HTTP ${cmmsSync.statusCode})`,
+    detail: cmmsSync.synced\n      ? `External CMMS accepted ${woRes.workOrder.id} at ${cmmsSync.endpoint} (HTTP ${cmmsSync.statusCode}).`\n      : `External CMMS sync not completed for ${woRes.workOrder.id}: ${cmmsSync.message || cmmsSync.error || 'No external endpoint configured'}.`,
     txnId: woRes.txnId,
   });
   writeDb(db);
@@ -142,7 +142,7 @@ export async function executePendingAction(pendingAction) {
     handover: hoRes.handover,
     cmmsSync,
     txnId: woRes.txnId,
-    reply: `Done! Incident ${incRes.incident.id} and Work Order ${woRes.workOrder.id} created for ${machineName}, synced to CMMS (HTTP ${cmmsSync.statusCode}), assigned to ${woRes.workOrder.assignedTeam}, and Shift B notified. Transaction ID: ${woRes.txnId}.`,
+    reply: `Done! Incident ${incRes.incident.id} and Work Order ${woRes.workOrder.id} created for ${machineName}. ${cmmsSync.synced ? `External CMMS accepted the work order (HTTP ${cmmsSync.statusCode}).` : `CMMS sync is not confirmed: ${cmmsSync.message || cmmsSync.error || 'No external CMMS configured'}.`} Assigned to ${woRes.workOrder.assignedTeam}, and Shift B notified. Transaction ID: ${woRes.txnId}.`,
   };
 }
 
