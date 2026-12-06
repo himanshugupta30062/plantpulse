@@ -170,7 +170,7 @@ export class GeminiLiveMicrophone {
     this.audioContext = new AudioContextClass();
     await this.audioContext.resume();
     this.source = this.audioContext.createMediaStreamSource(this.stream);
-    this.processor = this.audioContext.createScriptProcessor(4096, 1, 1);
+    this.processor = this.audioContext.createScriptProcessor(2048, 1, 1);
     this.muteGain = this.audioContext.createGain();
     this.muteGain.gain.value = 0;
 
