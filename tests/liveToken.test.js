@@ -10,7 +10,7 @@ test('locks the ephemeral token to one audio-only PlantPulse Live model', () => 
   assert.ok(request.liveConnectConstraints.config.inputAudioTranscription);
   assert.equal(request.liveConnectConstraints.config.outputAudioTranscription, undefined);
   assert.equal(request.liveConnectConstraints.config.sessionResumption, undefined);
-  assert.deepEqual(request.liveConnectConstraints.config.inputAudioTranscription, { mode: 'smart' });
+  assert.deepEqual(request.liveConnectConstraints.config.inputAudioTranscription, {});
   assert.equal(request.expireTime, '1970-01-01T00:15:00.000Z');
   assert.equal(request.newSessionExpireTime, '1970-01-01T00:01:00.000Z');
 });
