@@ -1053,7 +1053,8 @@ export default function App() {
                 </div>
               </div>
 
-              <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55, margin: '0 0 12px' }}>Describe the machine problem by speaking or typing. PlantPulse checks the machine details and approved maintenance instructions, then asks you before creating a maintenance task.</p>
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.55, margin: '0 0 12px' }}>Describe the machine problem by speaking or typing. PlantPulse identifies the machine and reported symptoms, looks for relevant approved maintenance instructions, and explains a suggested next step. It asks you to review and confirm before creating a maintenance task.
+              <div className="context-card" style={{ marginTop: 10, marginBottom: 12 }}><strong>What happens after you report a problem?</strong><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 9 }}><div><div className="context-label">1 · Understand</div><p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>PlantPulse extracts the machine and symptoms. Correct anything it misunderstood.</p></div><div><div className="context-label">2 · Check</div><p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>It searches available approved procedures. Suggestions do not replace site safety rules.</p></div><div><div className="context-label">3 · Confirm</div><p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Review the proposed task and confirm only when the machine and issue are correct.</p></div></div></div></p>
 
               {(interimTranscript || voicePhase === 'transcribing') && (
                 <div className="context-card" style={{ marginBottom: 10, padding: '8px 12px', borderColor: 'var(--accent-blue, #3b82f6)' }}>
@@ -1258,7 +1259,7 @@ export default function App() {
                 ))}
               </div>
               <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 10 }}>
-                Demo plant data · Statuses are sample records, not live sensor readings.<br />Operational = normal sample status · Needs attention = check the machine · Maintenance scheduled = planned service.
+                Demo plant data · Statuses are sample records, not live sensor readings or automatic safety clearances.<br />Operational = no issue is flagged in this sample record · Needs attention = inspect the reported concern · Maintenance scheduled = planned service is recorded. Always follow site procedures and verify the machine locally.
               </p>
             </div>
 
@@ -1395,7 +1396,7 @@ export default function App() {
               <div className="context-card" style={{ marginBottom: 14 }}>
                 <strong>Incident vs. work order</strong>
                 <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5, marginTop: 5 }}>
-                  An incident is a reported machine problem. A work order is the follow-up task assigned to a team to investigate or fix it.
+                  An incident is a reported machine problem. A work order is the follow-up task assigned to a team to investigate or fix it. One incident may lead to one or more work orders.<br /><br /><strong>How to read a work order:</strong> Priority indicates urgency, not permission to skip safety steps. The responsible team owns the follow-up. The procedure reference points to guidance to consult. “In progress” means the task is tracked as underway; “completed” is a recorded status and does not independently verify the physical repair.
                 </p>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1453,10 +1454,11 @@ export default function App() {
             <div>
               <h2 style={{ marginBottom: 6 }}>Shift Handover</h2>
               <p style={{ color: 'var(--text-muted)', fontSize: 14, lineHeight: 1.5 }}>
-                A quick briefing for the incoming shift: what happened, what still needs attention and who is handling it.
+                A structured briefing for the incoming shift: the previous shift's observations, unresolved machine issues, follow-up tasks and the team responsible. Use it to continue work without losing important context.
               </p>
             </div>
 
+            <div className="context-card" style={{ marginBottom: 12 }}><strong>What does “acknowledge” mean?</strong><p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55, marginTop: 5 }}>Acknowledging confirms that the incoming shift has received the briefing. It does not mean the issue is fixed, the work order is complete or the machine is safe to operate.</p></div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
               <div className="context-card" style={{ marginBottom: 0 }}>
                 <div className="context-label">Needs acknowledgement</div>
@@ -1479,7 +1481,7 @@ export default function App() {
               <div className="panel-header">
                 <div>
                   <h3>Updates from the previous shift</h3>
-                  <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Read each update, check the follow-up task and acknowledge when your shift has received it.</p>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Read what happened, check the linked task and acknowledge only after your shift has received and understood the update.</p>
                 </div>
                 <button className="btn" onClick={exportHandoverReport}>Export report</button>
               </div>
@@ -1613,11 +1615,12 @@ export default function App() {
                   <div>
                     <h2>Activity History</h2>
                     <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.55 }}>
-                      A timeline of what PlantPulse checked, which safety concerns it raised and which maintenance records changed.
+                      A traceable record of what PlantPulse processed, which safety concerns it raised and which maintenance records changed. Use it to understand the system's actions—not as proof that a machine was physically inspected or repaired.
                     </p>
                   </div>
                   <span className="pill">{events.length} {events.length === 1 ? 'event' : 'events'}</span>
                 </div>
+                <div className="context-card" style={{ marginTop: 12, marginBottom: 12 }}><strong>How to use this history</strong><p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55, marginTop: 5 }}>AI &amp; system events show processing or startup activity. Safety events show when a concern was raised or an action was held. Maintenance events show a record change. A recorded event is not, by itself, proof that anyone completed work on the physical machine.</p></div>
 
                 <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', marginBottom: 14 }}>
                   <div className="context-card">
@@ -1732,9 +1735,10 @@ ormal use.</p>
                 <div>
                   <h2>AI quality checks</h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                    Check whether PlantPulse finds the right maintenance instructions and captures important shift details. The sections below also show optional voice tests and CMMS connection status. These prototype results do not prove performance in a live factory.
+                    This page checks how reliably PlantPulse finds maintenance instructions, preserves key shift details, handles voice input and transfers approved tasks to a CMMS (Computerized Maintenance Management System). Each result applies only to the test or connection shown; prototype scores do not prove performance in a live factory.
                   </div>
                 </div>
+                <div className="context-card" style={{ marginTop: 10 }}><strong>How to interpret the results</strong><p style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55, marginTop: 5 }}>Procedure ranking checks whether the expected procedure appears near the top of search results. Safety checks measure whether test cases requiring caution are held back. Handover completeness checks whether required information is present; acknowledgement measures receipt, not task completion. Search time is text-retrieval time, not end-to-end voice response time.</p></div>
                 <button className="btn primary" onClick={runValidation}>
                   <FlaskConical size={15} /> Run quality checks
                 </button>
@@ -2125,7 +2129,7 @@ ormal use.</p>
                 <div>
                   <h2>CMMS connection</h2>
                   <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
-                    Check whether maintenance tasks created in PlantPulse are being accepted by the plant’s maintenance software, such as MaintainX.
+                    A CMMS (Computerized Maintenance Management System) is software used to track maintenance work. This section shows whether PlantPulse work orders are accepted by the plant’s maintenance system, such as MaintainX. A successful transfer confirms receipt by that system—not that a technician completed the repair.
                   </p>
                 </div>
                 <span className={`pill ${cmmsConfig.verification === 'verified' ? 'live' : 'warn'}`}>
