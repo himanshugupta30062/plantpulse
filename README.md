@@ -60,9 +60,9 @@ npm start
 Configure secrets/environment variables in Cloud Run rather than committing them:
 
 ```bash
-gcloud run deploy plantpulse \
+gcloud run deploy plantpulse-git \
   --source . \
-  --region asia-south1 \
+  --region me-central1 \
   --allow-unauthenticated
 ```
 
