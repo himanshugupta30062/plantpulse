@@ -1088,6 +1088,15 @@ export default function App() {
                         {evalReport.handoverRecordIntegrity.completeRecords}/{evalReport.handoverRecordIntegrity.recordsAudited} complete records
                       </div>
                     </div>
+                    <div className="context-card">
+                      <div className="context-label">Active Handover Coverage</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>
+                        {evalReport.handoverCoverage.coveragePct === null ? '—' : `${evalReport.handoverCoverage.coveragePct}%`}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        {evalReport.handoverCoverage.coveredItems}/{evalReport.handoverCoverage.activeItemsAudited} active incidents and work orders referenced by ID
+                      </div>
+                    </div>
                   </div>
 
                   <div className="context-card" style={{ marginBottom: 14 }}>
@@ -1141,6 +1150,24 @@ export default function App() {
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.handoverRecordIntegrity.scope}</div>
                     </div>
                   )}
+                  <div style={{ marginTop: 16 }}>
+                    <div className="context-label">Active incident &amp; work-order handover coverage</div>
+                    {evalReport.handoverCoverage.cases.length === 0 ? (
+                      <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No active incidents or work orders to audit.</div>
+                    ) : evalReport.handoverCoverage.cases.map((item) => (
+                      <div key={item.id} className="context-card" style={{ marginBottom: 8 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <strong>{item.id} · {item.machineId || 'Machine not linked'}</strong>
+                          <span className={`badge ${item.covered ? 'operational' : 'warning'}`}>{item.covered ? 'Referenced in handover' : 'Missing from handover'}</span>
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                          {item.itemType.replace('_', ' ')} · {item.status}
+                          {item.matchingHandoverIds.length ? ` · ${item.matchingHandoverIds.join(', ')}` : ''}
+                        </div>
+                      </div>
+                    ))}
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.handoverCoverage.scope}</div>
+                  </div>
                 </>
               )}
             </div>
