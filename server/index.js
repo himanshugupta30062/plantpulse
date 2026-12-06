@@ -14,10 +14,12 @@ import {
 } from './agent.js';
 import { getCmmsConfig, syncWorkOrderToCmms } from './cmms.js';
 import { runValidationSuite } from './eval.js';
+import { createEphemeralLiveToken } from './live.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 8080;
+const liveTokenRequests = new Map();
 
 if (process.env.NODE_ENV !== 'production') {
   app.use(cors({ origin: ['http://localhost:5173', 'http://127.0.0.1:5173'] }));
@@ -108,6 +110,46 @@ app.patch('/api/work-orders/:id', (req, res) => {
   });
   writeDb(db);
   res.json({ workOrder: wo });
+});
+
+app.post('/api/live/token', async (req, res) => {
+  // This app currently has no user-authentication layer. Apply a small per-IP
+  // issuance limit so an anonymous caller cannot continuously mint Live tokens.
+  const now = Date.now();
+  const key = req.ip || req.socket.remoteAddress || 'unknown';
+  const windowMs = 10 * 60 * 1000;
+  const limit = 5;
+  if (liveTokenRequests.size > 1000) {
+    for (const [ip, record] of liveTokenRequests) {
+      if (now - record.startedAt >= windowMs) liveTokenRequests.delete(ip);
+    }
+    if (liveTokenRequests.size > 1000) {
+      const oldestKey = liveTokenRequests.keys().next().value;
+      liveTokenRequests.delete(oldestKey);
+    }
+  }
+  const entry = liveTokenRequests.get(key);
+  if (!entry || now - entry.startedAt >= windowMs) {
+    liveTokenRequests.set(key, { startedAt: now, count: 0 });
+  }
+  const current = liveTokenRequests.get(key);
+  if (current.count >= limit) {
+    return res.status(429).json({ error: 'Live voice token limit reached. Try again in a few minutes.' });
+  }
+  current.count += 1;
+
+  try {
+    const result = await createEphemeralLiveToken({
+      apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY,
+      model: process.env.GEMINI_LIVE_MODEL || 'gemini-3.1-flash-live-preview',
+    });
+    res.set('Cache-Control', 'no-store');
+    res.json(result);
+  } catch (err) {
+    res.status(err.statusCode || 502).json({
+      error: err.message || 'Could not provision a Gemini Live session.',
+    });
+  }
 });
 
 app.post('/api/test-key', async (req, res) => {
