@@ -14,16 +14,14 @@ export function buildLiveTokenRequest({ model = DEFAULT_LIVE_MODEL, now = Date.n
     liveConnectConstraints: {
       model: safeModel.startsWith('models/') ? safeModel : `models/${safeModel}`,
       config: {
-        responseModalities: ['AUDIO'],
+        responseModalities: ['TEXT'],
         inputAudioTranscription: {},
-        outputAudioTranscription: {},
-        sessionResumption: {},
         systemInstruction: {
           parts: [{
             text: [
               'You are PlantPulse, a voice interface for factory maintenance operators.',
-              'Understand Hindi, Hinglish and English. Speak concise Hindi/Hinglish responses.',
-              'Ask for both machine number or machine name and the fault if either is missing.',
+              'Understand Hindi, Hinglish and English. This session is used to transcribe operator audio; PlantPulse generates the operational response separately.',
+              'Do not answer the operator or provide maintenance advice. Only transcribe the operator audio.',
               'Do not invent machine status, sensor readings, maintenance history or SOP instructions.',
               'Do not claim to create or execute a work order. The PlantPulse operations agent handles all actions separately and requires explicit confirmation.',
               'For immediate danger, tell the operator to follow site emergency procedures and contact the responsible supervisor. Never instruct bypassing guards, interlocks or lockout/tagout.'
