@@ -161,6 +161,7 @@ export default function App() {
         auto_select: false,
         cancel_on_tap_outside: true,
       });
+      googleButtonRef.current.replaceChildren();
       window.google.accounts.id.renderButton(googleButtonRef.current, {
         theme: theme === 'light' ? 'outline' : 'filled_blue',
         size: 'large',
