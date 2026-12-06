@@ -4,13 +4,20 @@ const runtimeCmmsConfig = {
   url: process.env.CMMS_API_URL || '',
   apiKey: process.env.CMMS_API_KEY || '',
   mode: process.env.CMMS_MODE || 'sandbox',
+  provider: (process.env.CMMS_PROVIDER || '').toLowerCase(),
+  organizationId: process.env.MAINTAINX_ORGANIZATION_ID || '',
+  maintainXBaseUrl: (process.env.MAINTAINX_API_BASE_URL || 'https://api.getmaintainx.com/v1').replace(/\\/$/, ''),
 };
 
 export function getCmmsConfig() {
-  const external = Boolean(runtimeCmmsConfig.url);
+  const maintainx = runtimeCmmsConfig.provider === 'maintainx';
+  const external = maintainx
+    ? Boolean(runtimeCmmsConfig.apiKey)
+    : Boolean(runtimeCmmsConfig.url);
   const sandbox = !external && runtimeCmmsConfig.mode !== 'disabled';
   let displayUrl = sandbox ? '/api/cmms/sync/:workOrderId' : '/api/cmms/work-orders';
-  if (external) {
+  if (maintainx) displayUrl = `${runtimeCmmsConfig.maintainXBaseUrl}/workorders/external/{externalId}`;
+  else if (runtimeCmmsConfig.url) {
     try {
       const parsed = new URL(runtimeCmmsConfig.url);
       displayUrl = `${parsed.origin}${parsed.pathname}`;
@@ -19,15 +26,20 @@ export function getCmmsConfig() {
     }
   }
   return {
-    configured: external || sandbox,
-    mode: external ? 'external_webhook' : sandbox ? 'sandbox' : 'disabled',
+    configured: maintainx ? external : external || sandbox,
+    mode: maintainx ? external ? 'maintainx_rest' : 'maintainx_not_configured' : external ? 'external_webhook' : sandbox ? 'sandbox' : 'disabled',
+    provider: maintainx ? 'maintainx' : 'generic_webhook',
     url: displayUrl,
-    verification: external ? 'not_verified' : sandbox ? 'local_sandbox' : 'disabled',
-    description: external
-      ? 'External endpoint configured; acceptance is verified per work-order response.'
-      : sandbox
-        ? 'Built-in local CMMS sandbox is active. It creates persistent demo records, not factory-system records.'
-        : 'CMMS sync is disabled.',
+    verification: maintainx ? external ? 'not_verified' : 'not_configured' : external ? 'not_verified' : sandbox ? 'local_sandbox' : 'disabled',
+    description: maintainx
+      ? external
+        ? 'MaintainX REST API configured. A successful response is recorded per work order; vendor connectivity has not been pre-verified.'
+        : 'MaintainX selected but CMMS_API_KEY is missing. No MaintainX request can be sent.'
+      : external
+        ? 'External endpoint configured; acceptance is verified per work-order response.'
+        : sandbox
+          ? 'Built-in local CMMS sandbox is active. It creates persistent demo records, not factory-system records.'
+          : 'CMMS sync is disabled.',
   };
 }
 
@@ -96,7 +108,111 @@ export function createSandboxCmmsResult(workOrder, records = []) {
   };
 }
 
-export async function syncWorkOrderToCmms(workOrder, { records = [], endpoint = runtimeCmmsConfig.url, apiKey = runtimeCmmsConfig.apiKey, fetchImpl = fetch } = {}) {
+function buildMaintainXWorkOrder(workOrder, payload) {
+  const priority = ['HIGH', 'MEDIUM', 'LOW'].includes(payload.priority) ? payload.priority : 'NONE';
+  const description = [
+    `PlantPulse work order: ${workOrder.id}`,
+    `Asset code: ${payload.assetCode || 'Not mapped'}`,
+    `Asset name: ${payload.assetName || 'Not provided'}`,
+    `Assigned team (PlantPulse label): ${payload.assignedTeam || 'Unassigned'}`,
+    `SOP reference: ${payload.sopReference || 'Not provided'}`,
+    `PlantPulse status: ${payload.status || 'Not provided'}`,
+    `Transaction ID: ${payload.transactionId || 'Not provided'}`,
+  ].join('\\n');
+  return {
+    title: payload.summary || `PlantPulse work order ${workOrder.id}`,
+    description,
+    externalData: {
+      source: 'PlantPulse',
+      plantPulseWorkOrderId: workOrder.id,
+      transactionId: payload.transactionId || null,
+      assetCode: payload.assetCode || null,
+      assetName: payload.assetName || null,
+      assignedTeamLabel: payload.assignedTeam || null,
+      sopReference: payload.sopReference || null,
+      plantPulseStatus: payload.status || null,
+      idempotencyKey: payload.idempotencyKey,
+    },
+    externalId: workOrder.id,
+    priority,
+    type: 'REACTIVE',
+  };
+}
+
+async function syncWorkOrderToMaintainX(workOrder, {
+  apiKey = runtimeCmmsConfig.apiKey,
+  baseUrl = runtimeCmmsConfig.maintainXBaseUrl,
+  organizationId = runtimeCmmsConfig.organizationId,
+  fetchImpl = fetch,
+} = {}) {
+  const payload = buildCmmsPayload(workOrder);
+  if (!apiKey) {
+    return {
+      synced: false,
+      mode: 'maintainx_not_configured',
+      statusCode: null,
+      endpoint: `${baseUrl}/workorders/external/{externalId}`,
+      idempotencyKey: payload.idempotencyKey,
+      message: 'MaintainX API key is missing. Configure CMMS_API_KEY on the backend.',
+      payload,
+    };
+  }
+
+  const externalId = encodeURIComponent(String(workOrder.id));
+  const endpoint = `${baseUrl.replace(/\\/$/, '')}/workorders/external/${externalId}`;
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  if (organizationId) headers['x-organization-id'] = String(organizationId);
+
+  try {
+    const response = await fetchImpl(endpoint, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify(buildMaintainXWorkOrder(workOrder, payload)),
+      signal: AbortSignal.timeout(10000),
+    });
+    let responseBody = {};
+    try { responseBody = await response.json(); } catch { responseBody = {}; }
+    const remoteId = responseBody.id ?? responseBody.externalId ?? responseBody.workOrder?.id ?? null;
+    return {
+      synced: response.ok,
+      duplicate: false,
+      mode: 'maintainx_rest',
+      statusCode: response.status,
+      endpoint: `${baseUrl.replace(/\\/$/, '')}/workorders/external/{externalId}`,
+      externalId: remoteId === null ? workOrder.id : String(remoteId),
+      idempotencyKey: payload.idempotencyKey,
+      message: response.ok
+        ? 'MaintainX accepted the idempotent work-order upsert.'
+        : `MaintainX rejected the work-order request (HTTP ${response.status}).`,
+      error: response.ok ? null : responseBody.message || responseBody.error || null,
+      payload,
+    };
+  } catch (error) {
+    return {
+      synced: false,
+      mode: 'maintainx_rest',
+      statusCode: 0,
+      idempotencyKey: payload.idempotencyKey,
+      error: error.name === 'TimeoutError' ? 'MaintainX request timed out after 10 seconds.' : error.message,
+      endpoint: `${baseUrl.replace(/\\/$/, '')}/workorders/external/{externalId}`,
+      payload,
+    };
+  }
+}
+
+export async function syncWorkOrderToCmms(workOrder, {
+  records = [],
+  endpoint = runtimeCmmsConfig.url,
+  apiKey = runtimeCmmsConfig.apiKey,
+  fetchImpl = fetch,
+  provider = runtimeCmmsConfig.provider,
+  maintainXBaseUrl = runtimeCmmsConfig.maintainXBaseUrl,
+  organizationId = runtimeCmmsConfig.organizationId,
+} = {}) {
   const payload = buildCmmsPayload(workOrder);
   if (workOrder.cmmsSync?.synced) {
     return {
@@ -110,6 +226,10 @@ export async function syncWorkOrderToCmms(workOrder, { records = [], endpoint = 
       message: 'This work order already has a confirmed CMMS record; no new request was sent.',
       payload,
     };
+  }
+
+  if (provider === 'maintainx') {
+    return syncWorkOrderToMaintainX(workOrder, { apiKey, baseUrl: maintainXBaseUrl, organizationId, fetchImpl });
   }
 
   if (!endpoint) {
@@ -141,11 +261,7 @@ export async function syncWorkOrderToCmms(workOrder, { records = [], endpoint = 
       signal: AbortSignal.timeout(10000),
     });
     let responseBody = {};
-    try {
-      responseBody = await response.json();
-    } catch {
-      responseBody = {};
-    }
+    try { responseBody = await response.json(); } catch { responseBody = {}; }
     const externalId = responseBody.externalId || responseBody.id || response.headers.get('x-resource-id') || null;
     return {
       synced: response.ok,

@@ -38,6 +38,11 @@ The adapter's HTTP contract is covered by an integration test that starts a loca
 
 The built-in sandbox is a local prototype record store, not a live CMMS or durable production database. Cloud Run's local filesystem is ephemeral; use managed persistent storage before operational use. Work-order creation remains behind the existing explicit operator confirmation gate.
 
+
+## Native MaintainX integration
+
+PlantPulse now includes an optional native MaintainX REST adapter. Configure `CMMS_PROVIDER=maintainx`, `CMMS_API_KEY`, and optionally `MAINTAINX_ORGANIZATION_ID` on the backend/Cloud Run service. MaintainX REST API access requires a Premium or Enterprise plan. The adapter uses MaintainX's idempotent work-order upsert keyed by the PlantPulse work-order ID. Machine and assigned-team labels are retained as external metadata; they are not falsely mapped to MaintainX numeric asset/team IDs. See [MAINTAINX_INTEGRATION.md](MAINTAINX_INTEGRATION.md) for setup, validation and limitations. CI tests use mocked HTTP responses; a real MaintainX account has not yet been connected.
+
 ## Quick start
 
 ```bash
