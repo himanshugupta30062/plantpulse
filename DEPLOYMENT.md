@@ -29,6 +29,7 @@ gcloud services enable \
   artifactregistry.googleapis.com \
   iam.googleapis.com \
   iamcredentials.googleapis.com \
+  secretmanager.googleapis.com \
   --project=plantpulse-ai-prototype-2026
 ```
 
@@ -111,10 +112,35 @@ connection's `europe-west1` location.
 
 ## 3. Keep Gemini credentials in Cloud Run
 
-Do not add `GEMINI_API_KEY` to this repository or to workflow YAML. In the Cloud Run
-service configuration, add it as a Secret Manager-backed environment variable named
-`GEMINI_API_KEY`. The workflow updates only `NODE_ENV`, so it will not overwrite
-the Gemini secret or other existing service environment variables.
+Do not add `GEMINI_API_KEY` to this repository or to GitHub variables. Create the
+Secret Manager secret before the first deployment:
+
+```bash
+read -rsp "Gemini API key: " GEMINI_API_KEY
+printf '\n'
+printf '%s' "$GEMINI_API_KEY" | gcloud secrets create gemini-api-key \
+  --project=plantpulse-ai-prototype-2026 \
+  --replication-policy=automatic \
+  --data-file=-
+unset GEMINI_API_KEY
+```
+
+If the secret already exists, add a new version with
+`gcloud secrets versions add gemini-api-key --data-file=-` (pipe the key into
+that command; do not put it in shell history).
+
+The workflow attaches this secret as the Cloud Run environment variable
+`GEMINI_API_KEY`. Grant the Cloud Run runtime service account access:
+
+```bash
+gcloud secrets add-iam-policy-binding gemini-api-key \
+  --project=plantpulse-ai-prototype-2026 \
+  --member="serviceAccount:574018891058-compute@developer.gserviceaccount.com" \
+  --role=roles/secretmanager.secretAccessor
+```
+
+The workflow updates only the named `NODE_ENV` and `GEMINI_API_KEY` variables and
+leaves other existing service environment variables intact.
 
 ## 4. Deploy
 
