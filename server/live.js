@@ -1,5 +1,6 @@
 const DEFAULT_LIVE_MODEL = 'gemini-3.5-transcribe-live';
-const LIVE_API_VERSION = 'v1beta';
+// Ephemeral auth tokens and constrained Live sessions are supported on v1alpha.
+const LIVE_API_VERSION = 'v1alpha';
 
 export function buildLiveTokenRequest({ model = DEFAULT_LIVE_MODEL, now = Date.now() } = {}) {
   const safeModel = String(model || DEFAULT_LIVE_MODEL).trim();
