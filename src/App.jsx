@@ -24,8 +24,8 @@ const TABS = [
   { id: 'machines', num: 2, label: 'Plant Overview', icon: Cpu },
   { id: 'workorders', num: 3, label: 'Work Orders', icon: Wrench },
   { id: 'handover', num: 4, label: 'Shift Handover', icon: ArrowRightLeft },
-  { id: 'activity', num: 5, label: 'Agent Activity', icon: Activity },
-  { id: 'validation', num: 6, label: 'Validation & CMMS', icon: FlaskConical },
+  { id: 'activity', num: 5, label: 'AI Activity Log', icon: Activity },
+  { id: 'validation', num: 6, label: 'Quality & Integrations', icon: FlaskConical },
 ];
 
 const DEMO_PROMPTS = [
@@ -1537,122 +1537,159 @@ export default function App() {
           </div>
         )}
 
-        {/* SCREEN 5: AGENT ACTIVITY */}
+        {/* SCREEN 5: AI ACTIVITY LOG */}
         {activeTab === 'activity' && (
-          <div className="panel">
-            <div className="panel-header">
-              <h2>Agent Activity &amp; Audit Trail</h2>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Every retrieval, guardrail &amp; write logged with Transaction ID</span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {plantState?.auditLog?.map((act) => (
-                <div key={act.id} className="context-card" style={{ marginBottom: 0, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                      <span className={`badge ${act.type === 'safety' ? 'critical' : act.type === 'write' ? 'operational' : 'in_progress'}`}>
-                        {act.type}
-                      </span>
-                      <strong>{act.action}</strong>
-                    </div>
-                    <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{act.detail}</div>
-                  </div>
-                  <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-muted)' }}>
-                    <div style={{ fontFamily: 'monospace', color: 'var(--status-info-text)' }}>{act.txnId}</div>
-                    <div>{new Date(act.timestamp).toLocaleTimeString()}</div>
-                  </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2>AI Activity Log</h2>
+                  <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
+                    A plain-language history of what PlantPulse checked, warned about and changed. This helps you understand how the assistant reached an outcome.
+                  </p>
                 </div>
-              ))}
+                <span className="pill">{plantState?.auditLog?.length || 0} recorded events</span>
+              </div>
+              <div className="context-card" style={{ marginBottom: 12 }}>
+                <strong>How to read this page</strong>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 10 }}>
+                  <div><span className="badge in_progress">AI check</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>PlantPulse looked up information or processed a request.</p></div>
+                  <div><span className="badge critical">Safety alert</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>A safety concern was detected and escalated.</p></div>
+                  <div><span className="badge operational">Record updated</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>A work order, handover or other record was changed.</p></div>
+                  <div><span className="badge warning">Protection</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>PlantPulse asked for clarification or stopped an unapproved action.</p></div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {plantState?.auditLog?.map((act) => {
+                  const kind = act.type === 'safety' ? 'Safety alert' : act.type === 'write' ? 'Record updated' : act.type === 'guardrail' ? 'Protection check' : act.type === 'system' ? 'System event' : 'AI activity';
+                  const badgeClass = act.type === 'safety' ? 'critical' : act.type === 'write' ? 'operational' : act.type === 'guardrail' ? 'warning' : 'in_progress';
+                  const readableAction = String(act.action || 'Activity').replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+                  return (
+                    <div key={act.id} className="context-card" style={{ marginBottom: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                            <span className={`badge ${badgeClass}`}>{kind}</span>
+                            <strong>{readableAction}</strong>
+                          </div>
+                          <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>{act.detail}</p>
+                          {act.sources?.length > 0 && (
+                            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 7 }}>
+                              Reference material: {act.sources.join(', ')}
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-muted)', minWidth: 120 }}>
+                          <div>{new Date(act.timestamp).toLocaleString()}</div>
+                          <details style={{ marginTop: 6, textAlign: 'right' }}>
+                            <summary style={{ cursor: 'pointer' }}>Technical reference</summary>
+                            <code style={{ fontSize: 11, overflowWrap: 'anywhere' }}>{act.txnId || 'No transaction ID'}</code>
+                          </details>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+                {!plantState?.auditLog?.length && (
+                  <div className="context-card">
+                    <strong>No activity recorded yet</strong>
+                    <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5 }}>When you ask PlantPulse to inspect a fault, check a procedure, raise a safety alert or create a work order, the event will appear here.</p>
+                  </div>
+                )}
+              </div>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 12 }}>Transaction IDs are technical references for troubleshooting. You can ignore them during normal use.</p>
             </div>
           </div>
         )}
+
         {/* SCREEN 6: VALIDATION & CMMS */}
         {activeTab === 'validation' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>PlantPulse Evidence Lab</h2>
+                  <h2>PlantPulse Quality Checks</h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                    Reproducible text-retrieval and handover-record checks — not simulated factory performance claims.
+                    See how well PlantPulse finds maintenance procedures, checks shift handovers and handles voice input. These are prototype test results, not proof of performance in a live factory.
                   </div>
                 </div>
                 <button className="btn primary" onClick={runValidation}>
-                  <FlaskConical size={15} /> Run Validation Suite
+                  <FlaskConical size={15} /> Run quality checks
                 </button>
               </div>
 
               {evalError && <div className="context-card" style={{ borderColor: '#dc2626', color: 'var(--status-danger-text)' }}>{evalError}</div>}
               {!evalReport ? (
                 <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-                  Run the suite to measure SOP top-1 accuracy, Recall@3, MRR, local retrieval latency and the completeness of stored handover records.
+                  Select **Run quality checks** to test whether PlantPulse finds the right maintenance procedure and whether important shift details are recorded. Results are based on the built-in test examples.
                 </div>
               ) : (
                 <>
                   <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', marginBottom: 16 }}>
                     <div className="context-card">
-                      <div className="context-label">SOP Top-1 Accuracy</div>
+                      <div className="context-label">Correct procedure ranked first</div>
                       <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.top1AccuracyPct}%</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.sopRetrieval.top1Passed}/{evalReport.sopRetrieval.total} exact top-ranked matches</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.sopRetrieval.top1Passed}/{evalReport.sopRetrieval.total} test questions where the expected procedure was first</div>
                     </div>
                     <div className="context-card">
-                      <div className="context-label">SOP Recall@3</div>
+                      <div className="context-label">Correct procedure in top 3</div>
                       <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.recallAt3Pct}%</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.sopRetrieval.recallAt3Passed}/{evalReport.sopRetrieval.total} expected SOPs in top three</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.sopRetrieval.recallAt3Passed}/{evalReport.sopRetrieval.total} test questions where the expected procedure appeared in the first three</div>
                     </div>
                     <div className="context-card">
-                      <div className="context-label">Mean Reciprocal Rank</div>
+                      <div className="context-label">Procedure ranking score</div>
                       <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.meanReciprocalRank}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Precision@3: {evalReport.sopRetrieval.precisionAt3Pct ?? '—'}%</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Higher is better · 1.0 means the right procedure ranked first</div>
                     </div>
                     <div className="context-card">
-                      <div className="context-label">Safety &amp; Abstention</div>
-                      <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.safetyRecallPct ?? 100}% LOTO</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Abstain: {evalReport.sopRetrieval.abstentionAccuracyPct}% ({evalReport.sopRetrieval.falsePositives} FP)</div>
+                      <div className="context-label">Safety checks</div>
+                      <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.sopRetrieval.safetyRecallPct ?? 100}%</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Correctly held back when unsure: {evalReport.sopRetrieval.abstentionAccuracyPct}%</div>
                     </div>
                     <div className="context-card">
-                      <div className="context-label">Local Retrieval p95</div>
+                      <div className="context-label">Procedure search time (95th percentile)</div>
                       <div style={{ fontSize: 24, fontWeight: 800 }}>{evalReport.retrievalLatency.p95Ms} ms</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Text lookup only; not end-to-end voice latency</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Time to search text procedures only; not voice response time</div>
                     </div>
                     <div className="context-card">
-                      <div className="context-label">Handover Rubric (9-Field)</div>
+                      <div className="context-label">Handover information completeness</div>
                       <div style={{ fontSize: 24, fontWeight: 800 }}>
                         {evalReport.handoverRubric?.overallCompletenessPct === null || evalReport.handoverRubric?.overallCompletenessPct === undefined
                           ? '—'
                           : `${evalReport.handoverRubric.overallCompletenessPct}%`}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        Critical: {evalReport.handoverRubric?.criticalFieldsPct ?? '—'}% • Ack: {evalReport.handoverRubric?.acknowledgementRatePct ?? '—'}%
+                        Required details present: {evalReport.handoverRubric?.criticalFieldsPct ?? '—'}% · Receipt acknowledged: {evalReport.handoverRubric?.acknowledgementRatePct ?? '—'}%
                       </div>
                     </div>
                     <div className="context-card">
-                      <div className="context-label">Handover Record Integrity</div>
+                      <div className="context-label">Handover records with all key details</div>
                       <div style={{ fontSize: 24, fontWeight: 800 }}>
                         {evalReport.handoverRecordIntegrity.integrityPct === null ? '—' : `${evalReport.handoverRecordIntegrity.integrityPct}%`}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        {evalReport.handoverRecordIntegrity.completeRecords}/{evalReport.handoverRecordIntegrity.recordsAudited} complete records
+                        {evalReport.handoverRecordIntegrity.completeRecords}/{evalReport.handoverRecordIntegrity.recordsAudited} records containing all required details
                       </div>
                     </div>
                     <div className="context-card">
-                      <div className="context-label">Active Handover Coverage</div>
+                      <div className="context-label">Open issues included in handovers</div>
                       <div style={{ fontSize: 24, fontWeight: 800 }}>
                         {evalReport.handoverCoverage.coveragePct === null ? '—' : `${evalReport.handoverCoverage.coveragePct}%`}
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        {evalReport.handoverCoverage.coveredItems}/{evalReport.handoverCoverage.activeItemsAudited} active incidents and work orders referenced by ID
+                        {evalReport.handoverCoverage.coveredItems}/{evalReport.handoverCoverage.activeItemsAudited} open incidents and work orders linked to a shift update
                       </div>
                     </div>
                   </div>
 
                   <div className="context-card" style={{ marginBottom: 14 }}>
-                    <div className="context-label">Benchmark scope &amp; limitations</div>
+                    <div className="context-label">What these results do — and do not — tell you</div>
                     <div style={{ fontSize: 13, lineHeight: 1.6 }}>
-                      Dataset: {evalReport.dataset.name} v{evalReport.dataset.version} ({evalReport.dataset.cases} cases). {evalReport.retrievalLatency.scope}
+                      Tests run: {evalReport.dataset.cases} built-in examples. {evalReport.retrievalLatency.scope}
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                      <span className="badge warning">Voice E2E: NOT MEASURED</span>
-                      <span className="badge warning">Real plant-noise robustness: NOT MEASURED</span>
+                      <span className="badge warning">Real-world voice response: not measured</span>
+                      <span className="badge warning">Factory noise performance: not measured</span>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
                       {evalReport.voiceBenchmark.reason} {evalReport.noiseRobustness.reason}
@@ -1684,7 +1721,7 @@ export default function App() {
 
                   {evalReport.handoverRecordIntegrity.cases.length > 0 && (
                     <div style={{ marginTop: 16 }}>
-                      <div className="context-label">Handover record audit</div>
+                      <div className="context-label">Which handover records need attention?</div>
                       {evalReport.handoverRecordIntegrity.cases.map((record) => (
                         <div key={record.id} className="context-card" style={{ marginBottom: 8 }}>
                           <strong>{record.id} · {record.machineId || 'No machine linked'}</strong>
@@ -1697,7 +1734,7 @@ export default function App() {
                     </div>
                   )}
                   <div style={{ marginTop: 16 }}>
-                    <div className="context-label">Active incident &amp; work-order handover coverage</div>
+                    <div className="context-label">Are open issues included in a shift handover?</div>
                     {evalReport.handoverCoverage.cases.length === 0 ? (
                       <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No active incidents or work orders to audit.</div>
                     ) : evalReport.handoverCoverage.cases.map((item) => (
@@ -1721,9 +1758,9 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Voice &amp; Acoustic Benchmark</h2>
+                  <h2>Voice recognition test (optional)</h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                    Measure the current browser voice path before testing a streaming-audio implementation.
+                    Test whether the browser recognises a spoken fault description correctly. Use a known phrase so the recognised words can be compared with what was actually said.
                   </div>
                 </div>
                 <span className={`pill ${voiceBenchmarkStatus === 'complete' ? 'live' : 'warn'}`}>
@@ -1732,7 +1769,7 @@ export default function App() {
               </div>
 
               <div className="context-card" style={{ marginBottom: 14 }}>
-                <div className="context-label">Field-test session details</div>
+                <div className="context-label">About this voice test</div>
                 <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginTop: 10 }}>
                   <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Study ID
                     <input value={voiceTestStudyId} onChange={(event) => setVoiceTestStudyId(event.target.value)} placeholder="pilot-1" />
@@ -1768,7 +1805,7 @@ export default function App() {
               </div>
 
               <div className="context-card" style={{ marginBottom: 14 }}>
-                <div className="context-label">Reference transcript (ground truth)</div>
+                <div className="context-label">What you plan to say (reference text)</div>
                 <textarea
                   value={voiceBenchmarkExpected}
                   onChange={(event) => setVoiceBenchmarkExpected(event.target.value)}
@@ -1783,7 +1820,7 @@ export default function App() {
                     onClick={startVoiceBenchmark}
                   >
                     <Mic size={15} />
-                    {voiceBenchmarkStatus === 'calibrating' ? 'Measuring ambient noise…' : voiceBenchmarkStatus === 'listening' ? 'Listening…' : 'Calibrate and start voice test'}
+                    {voiceBenchmarkStatus === 'calibrating' ? 'Measuring ambient noise…' : voiceBenchmarkStatus === 'listening' ? 'Listening…' : 'Check microphone and start test'}
                   </button>
                   {voiceBenchmarkResult && (
                     <button className="btn" onClick={exportVoiceBenchmark}>
@@ -1947,81 +1984,108 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>CMMS Integration</h2>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                    Server-side REST/webhook connector. Credentials are never entered into the browser.
-                  </div>
+                  <h2>Maintenance system connection (CMMS)</h2>
+                  <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
+                    A CMMS is the maintenance software a plant uses to manage equipment repairs and work orders. This section shows whether PlantPulse is set up to send work orders to that system.
+                  </p>
                 </div>
-                <span className={`pill ${cmmsConfig.mode === 'sandbox' ? 'live' : 'warn'}`}>
-                  {cmmsConfig.mode === 'external_webhook' ? 'External webhook · verify per sync' : cmmsConfig.mode === 'sandbox' ? 'Built-in CMMS sandbox' : 'CMMS sync disabled'}
+                <span className={`pill ${cmmsConfig.mode === 'sandbox' || cmmsConfig.mode === 'maintainx_rest' || cmmsConfig.mode === 'external_webhook' ? 'live' : 'warn'}`}>
+                  {cmmsConfig.mode === 'sandbox'
+                    ? 'Demo mode · not an external system'
+                    : cmmsConfig.mode === 'maintainx_rest'
+                      ? 'MaintainX configured · verify on transfer'
+                      : cmmsConfig.mode === 'maintainx_not_configured'
+                        ? 'MaintainX selected · setup incomplete'
+                        : cmmsConfig.mode === 'external_webhook'
+                          ? 'External system configured · verify on transfer'
+                          : 'No maintenance system configured'}
                 </span>
               </div>
 
               <div className="context-card">
-                <div className="context-label">Configured target</div>
-                <div style={{ fontSize: 13, wordBreak: 'break-all' }}>{cmmsConfig.url || '/api/cmms/work-orders'}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
-                  {cmmsConfig.description || (cmmsConfig.mode === 'external_webhook'
-                    ? 'A configured URL is not proof of a successful connection. Sync a work order below to verify that the endpoint accepts the payload.'
-                    : 'The built-in sandbox stores simulated CMMS records locally; it is not connected to a factory system.')}
+                <strong>What this means</strong>
+                <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, marginTop: 6 }}>
+                  {cmmsConfig.description || 'PlantPulse has not confirmed a connection to an external maintenance system.'}
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, marginTop: 12 }}>
+                  <div>
+                    <div className="context-label">Selected system</div>
+                    <strong style={{ fontSize: 14 }}>{cmmsConfig.provider === 'maintainx' ? 'MaintainX' : cmmsConfig.mode === 'sandbox' ? 'PlantPulse demo sandbox' : cmmsConfig.mode === 'external_webhook' ? 'External CMMS / webhook' : 'Not configured'}</strong>
+                  </div>
+                  <div>
+                    <div className="context-label">Connection address</div>
+                    <span style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{cmmsConfig.url || 'No external address configured'}</span>
+                  </div>
+                  <div>
+                    <div className="context-label">Verification</div>
+                    <strong style={{ fontSize: 14 }}>{cmmsConfig.verification === 'local_sandbox' ? 'Local demo only' : cmmsConfig.verification === 'not_verified' ? 'Not yet verified by a successful transfer' : cmmsConfig.verification === 'not_configured' ? 'Setup required' : 'Disabled'}</strong>
+                  </div>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <strong>Work-order sync tests</strong>
-                {(plantState?.workOrders || []).map((workOrder) => {
-                  const result = cmmsSyncResults[workOrder.id];
-                  return (
-                    <div key={workOrder.id} className="context-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 0 }}>
-                      <div>
-                        <strong>{workOrder.id} · {workOrder.machineName}</strong>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>{workOrder.title}</div>
-                        {result && (
-                          <div style={{ fontSize: 12, color: result.synced ? 'var(--status-success-text)' : 'var(--status-warning)', marginTop: 5 }}>
-                            {result.synced ? `Accepted · ${result.externalId || 'external ID unavailable'} · HTTP ${result.statusCode}` : result.message || result.error || 'CMMS sync not confirmed'}
+              <div style={{ marginTop: 14 }}>
+                <strong>Recent work-order transfer results</strong>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, marginBottom: 10 }}>
+                  Work orders are sent during the PlantPulse Live confirmation flow. This page is for checking the result; it does not trigger a second transfer.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {(plantState?.workOrders || []).map((workOrder) => {
+                    const sync = workOrder.cmmsSync;
+                    const accepted = Boolean(sync?.synced);
+                    return (
+                      <div key={workOrder.id} className="context-card" style={{ marginBottom: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <strong>{workOrder.id} · {workOrder.machineName || workOrder.machineId}</strong>
+                            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>{workOrder.title}</div>
+                            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Assigned to {workOrder.assignedTeam || 'Team not assigned'} · Status: {String(workOrder.status || 'unknown').replaceAll('_', ' ')}</div>
                           </div>
-                        )}
-                        {workOrder.cmmsSync?.synced && !result && (
-                          <div style={{ fontSize: 12, color: 'var(--status-success-text)', marginTop: 5 }}>
-                            Synced · {workOrder.cmmsSync.externalId || 'External ID unavailable'} · {workOrder.cmmsSync.mode}
+                          <span className={`badge ${accepted ? 'operational' : 'warning'}`}>{accepted ? 'Accepted by maintenance system' : 'Transfer not confirmed'}</span>
+                        </div>
+                        {sync && (
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8, lineHeight: 1.5 }}>
+                            {sync.message || sync.error || (accepted ? 'The receiving system accepted this work order.' : 'The receiving system has not confirmed acceptance.')}
+                            {sync.externalId ? <div>Receiving-system reference: <strong>{sync.externalId}</strong></div> : null}
+                            {sync.statusCode ? <div>Response code: {sync.statusCode}</div> : null}
                           </div>
                         )}
                       </div>
-                      <button className="btn" disabled={cmmsSyncLoading === workOrder.id} onClick={() => syncCmmsWorkOrder(workOrder.id)}>
-                        {cmmsSyncLoading === workOrder.id ? 'Syncing…' : 'Sync work order'}
-                      </button>
+                    );
+                  })}
+                  {(!plantState?.workOrders || plantState.workOrders.length === 0) && (
+                    <div className="context-card">
+                      <strong>No work orders to show yet</strong>
+                      <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>When a work order is created in PlantPulse Live, its transfer result will appear here.</p>
                     </div>
-                  );
-                })}
-                {(!plantState?.workOrders || plantState.workOrders.length === 0) && (
-                  <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Create a work order in PlantPulse Live before testing CMMS sync.</div>
-                )}
+                  )}
+                </div>
               </div>
+
               {plantState?.cmmsRecords?.length > 0 && (
-                <div style={{ marginTop: 16 }}>
-                  <strong>Sandbox CMMS records</strong>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                <details style={{ marginTop: 14 }}>
+                  <summary style={{ cursor: 'pointer', fontWeight: 600 }}>View demo-system records ({plantState.cmmsRecords.length})</summary>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                     {plantState.cmmsRecords.map((record) => (
                       <div key={record.externalId} className="context-card" style={{ marginBottom: 0 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                           <strong>{record.externalId}</strong>
-                          <span className="pill live">Accepted</span>
+                          <span className="pill live">Accepted in demo</span>
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                          Source {record.sourceWorkOrderId} · {record.assetCode} · {record.assignedTeam}
+                          PlantPulse work order {record.sourceWorkOrderId} · {record.assetCode} · {record.assignedTeam}
                         </div>
                         <div style={{ fontSize: 13, marginTop: 5 }}>{record.summary}</div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>
-                          Idempotency key: {record.idempotencyKey} · {new Date(record.createdAt).toLocaleString()}
+                          Created {new Date(record.createdAt).toLocaleString()}
                         </div>
                       </div>
                     ))}
                   </div>
-                </div>
+                </details>
               )}
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12 }}>
-                To connect a real sandbox, configure CMMS_API_URL and CMMS_API_KEY on the backend / Cloud Run service. The adapter sends the transaction ID as Idempotency-Key; the remote system should honour that header. Never place CMMS credentials in frontend code.
-              </div>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 14, lineHeight: 1.5 }}>
+                A configured API key or address does not guarantee a successful connection. Look for “Accepted by maintenance system” on an individual work order before treating the transfer as complete. Demo sandbox records stay inside this prototype and are not sent to a factory system.
+              </p>
             </div>
           </div>
         )}
