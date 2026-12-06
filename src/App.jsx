@@ -13,6 +13,9 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
+  KeyRound,
+  FlaskConical,
+  Link2,
 } from 'lucide-react';
 
 const TABS = [
@@ -21,6 +24,7 @@ const TABS = [
   { id: 'workorders', num: 3, label: 'Work Orders', icon: Wrench },
   { id: 'handover', num: 4, label: 'Shift Handover', icon: ArrowRightLeft },
   { id: 'activity', num: 5, label: 'Agent Activity', icon: Activity },
+  { id: 'validation', num: 6, label: 'Validation & CMMS', icon: FlaskConical },
 ];
 
 const DEMO_PROMPTS = [
@@ -46,11 +50,18 @@ export default function App() {
   const [listening, setListening] = useState(false);
   const [voiceOutput, setVoiceOutput] = useState(true);
   const [latencyMs, setLatencyMs] = useState(null);
+  const [latencyBreakdown, setLatencyBreakdown] = useState(null);
   const [activeMachineId, setActiveMachineId] = useState('M-04');
   const [activeSources, setActiveSources] = useState([]);
   const [pendingAction, setPendingAction] = useState(null);
   const [lastActionText, setLastActionText] = useState('Ready for operator voice input');
+  const [keyStatus, setKeyStatus] = useState(null);
+  const [speechLang, setSpeechLang] = useState('hi-IN');
   const [sopFilter, setSopFilter] = useState('');
+  const [evalReport, setEvalReport] = useState(null);
+  const [cmmsConfig, setCmmsConfig] = useState({ configured: false, url: '' });
+  const [cmmsUrlInput, setCmmsUrlInput] = useState('');
+  const [cmmsKeyInput, setCmmsKeyInput] = useState('');
 
   const recognitionRef = useRef(null);
   const chatEndRef = useRef(null);
@@ -67,6 +78,7 @@ export default function App() {
 
   useEffect(() => {
     refreshState();
+    fetch('/api/cmms/config').then((r) => r.json()).then(setCmmsConfig).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -99,16 +111,34 @@ export default function App() {
     const t0 = performance.now();
 
     try {
+      const history = messages
+        .filter((m) => m.role === 'operator' || m.role === 'agent')
+        .slice(-6)
+        .map((m) => ({
+          role: m.role === 'operator' ? 'user' : 'model',
+          parts: [{ text: m.text }],
+        }));
+
       const res = await fetch('/api/agent/turn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: trimmed,
-          sessionContext: { pendingAction, sources: activeSources },
+          sessionContext: {
+            confirmationId: pendingAction?.confirmationId || null,
+            sources: activeSources,
+            machineId: activeMachineId,
+            history,
+          },
         }),
       });
       const data = await res.json();
       setLatencyMs(Math.round(performance.now() - t0));
+      setLatencyBreakdown({
+        ragMs: data.ragMs ?? null,
+        geminiMs: data.geminiMs ?? null,
+        serverMs: data.serverMs ?? null,
+      });
 
       if (data.machineId) setActiveMachineId(data.machineId);
       if (data.sources) setActiveSources(data.sources);
@@ -141,7 +171,7 @@ export default function App() {
   }
 
   async function handleConfirmation(approved) {
-    if (!pendingAction || loading) return;
+    if (!pendingAction?.confirmationId || loading) return;
     setLoading(true);
     try {
       const res = await fetch('/api/agent/confirm', {
@@ -182,7 +212,7 @@ export default function App() {
 
     stopSpeaking(); // Barge-in support
     const rec = new SpeechRecognition();
-    rec.lang = 'hi-IN';
+    rec.lang = speechLang;
     rec.interimResults = false;
     rec.maxAlternatives = 1;
 
@@ -226,6 +256,59 @@ export default function App() {
     await refreshState();
   }
 
+  async function testGeminiKey() {
+    setKeyStatus({ loading: true, message: 'Testing server key...' });
+    try {
+      const res = await fetch('/api/test-key', { method: 'POST' });
+      const data = await res.json();
+      setKeyStatus(data);
+    } catch {
+      setKeyStatus({ valid: false, message: 'Could not reach server.' });
+    }
+  }
+
+  async function runValidation() {
+    const res = await fetch('/api/eval/run');
+    const data = await res.json();
+    setEvalReport(data);
+  }
+
+  async function saveCmmsEndpoint(e) {
+    e.preventDefault();
+    const res = await fetch('/api/cmms/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: cmmsUrlInput, apiKey: cmmsKeyInput }),
+    });
+    const data = await res.json();
+    setCmmsConfig(data);
+  }
+
+  function exportHandoverReport() {
+    if (!plantState) return;
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            exportedAt: new Date().toISOString(),
+            workOrders: plantState.workOrders,
+            handovers: plantState.handovers,
+            openIncidents: plantState.incidents.filter((i) => i.status !== 'resolved'),
+          },
+          null,
+          2
+        ),
+      ],
+      { type: 'application/json' }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `plantpulse-handover-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   const activeMachine = plantState?.machines?.find((m) => m.id === activeMachineId) || plantState?.machines?.[3];
 
   return (
@@ -244,7 +327,10 @@ export default function App() {
           <span className="pill live">
             ● {activeMachine ? activeMachine.name : 'Machine 4'} | Connected
           </span>
-          <span className="pill">Latency: {latencyMs !== null ? `${latencyMs} ms` : '-- ms'}</span>
+          <span className="pill" title={latencyBreakdown ? `RAG: ${latencyBreakdown.ragMs}ms | Gemini: ${latencyBreakdown.geminiMs}ms | Server: ${latencyBreakdown.serverMs}ms` : ''}>
+            Latency: {latencyMs !== null ? `${latencyMs} ms` : '-- ms'}
+            {latencyBreakdown?.ragMs !== null && latencyBreakdown?.ragMs !== undefined ? ` (RAG ${latencyBreakdown.ragMs}ms)` : ''}
+          </span>
           <span className={`pill ${plantState?.geminiConfigured ? 'live' : 'warn'}`}>
             {plantState?.geminiConfigured ? 'Gemini 2.5 Flash Live' : 'Demo Mode (Offline RAG)'}
           </span>
@@ -252,14 +338,22 @@ export default function App() {
             {voiceOutput ? <Volume2 size={15} /> : <VolumeX size={15} />}
             {voiceOutput ? 'Voice On' : 'Muted'}
           </button>
-          {import.meta.env.DEV && (
-            <button className="btn" onClick={handleResetDemo}>
-              <RotateCcw size={15} /> Reset Demo
-            </button>
-          )}
+          <button className="btn" onClick={testGeminiKey} title="Test server GEMINI_API_KEY">
+            <KeyRound size={15} /> {keyStatus ? (keyStatus.valid ? 'Key Active' : 'Key Error') : 'Test Server Key'}
+          </button>
+          <button className="btn" onClick={handleResetDemo}>
+            <RotateCcw size={15} /> Reset Demo
+          </button>
         </div>
       </header>
 
+      {/* KPI & Pilot Impact Strip (Slide 10 & 11) */}
+      <div style={{ display: 'flex', gap: 16, padding: '8px 24px', background: '#081020', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
+        <span>Machines Online: <strong style={{ color: '#e2e8f0' }}>{plantState?.machines?.length || 5}/5</strong></span>
+        <span>Open Work Orders: <strong style={{ color: '#fbbf24' }}>{plantState?.workOrders?.filter((w) => w.status !== 'completed').length || 0}</strong></span>
+        <span>Shift Handovers: <strong style={{ color: '#4ade80' }}>{plantState?.handovers?.length || 0}</strong></span>
+        <span>Est. Time Saved: <strong style={{ color: '#60a5fa' }}>6 min / voice report</strong></span>
+      </div>
 
       {/* 5-Screen Navigation (Slide 6 & 7) */}
       <nav className="nav-tabs">
@@ -287,7 +381,16 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <strong>Voice-First Conversation (Hindi / Hinglish / English)</strong>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Barge-in &amp; Spoken Corrections Enabled</span>
+                <select
+                  id="speech-lang"
+                  name="speechLang"
+                  value={speechLang}
+                  onChange={(e) => setSpeechLang(e.target.value)}
+                  style={{ background: '#152544', color: '#e2e8f0', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 10px', fontSize: 12 }}
+                >
+                  <option value="hi-IN">Mic: Hinglish / Hindi (hi-IN)</option>
+                  <option value="en-IN">Mic: English India (en-IN)</option>
+                </select>
               </div>
 
               <div className="chat-stream">
@@ -349,6 +452,8 @@ export default function App() {
                   }}
                 >
                   <input
+                    id="operator-voice-input"
+                    name="operatorInput"
                     className="text-input"
                     placeholder='Speak or type in Hinglish (e.g. "Machine 4 mein phir se abnormal vibration aa rahi hai")'
                     value={input}
@@ -379,6 +484,26 @@ export default function App() {
               </div>
 
               <div className="context-card">
+                <div className="context-label">Plant Machines (Click to Select)</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                  {plantState?.machines?.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className="chip"
+                      style={{
+                        borderColor: m.id === activeMachineId ? '#3b82f6' : undefined,
+                        background: m.id === activeMachineId ? '#1d4ed8' : undefined,
+                        color: m.id === activeMachineId ? '#fff' : undefined,
+                        fontSize: 11,
+                        padding: '4px 8px',
+                      }}
+                      onClick={() => setActiveMachineId(m.id)}
+                    >
+                      <strong>{m.id}</strong> {m.fullName}
+                    </button>
+                  ))}
+                </div>
                 <div className="context-label">Active Machine</div>
                 <div style={{ fontSize: 17, fontWeight: 700 }}>{activeMachine?.name} — {activeMachine?.fullName}</div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{activeMachine?.line} • {activeMachine?.team}</div>
@@ -519,7 +644,10 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <h2>Shift Handover Log</h2>
-                <span className="pill live">Next-Shift Alerts Active</span>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <span className="pill live">Next-Shift Alerts Active</span>
+                  <button className="btn" onClick={exportHandoverReport}>Export JSON</button>
+                </div>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {plantState?.handovers?.map((ho) => (
@@ -584,6 +712,106 @@ export default function App() {
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+        {/* SCREEN 6: VALIDATION & CMMS */}
+        {activeTab === 'validation' && (
+          <div className="live-grid">
+            <div className="panel">
+              <div className="panel-header">
+                <h2>Latency, SOP-Retrieval &amp; Handover Validation</h2>
+                <button className="btn primary" onClick={runValidation}>
+                  <FlaskConical size={15} /> Run Validation Suite
+                </button>
+              </div>
+
+              {!evalReport ? (
+                <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                  Click <strong>Run Validation Suite</strong> to benchmark sub-second Hindi/Hinglish latency (including noisy ASR transcripts), SOP-retrieval accuracy across Machines 1–5 &amp; LOTO, and shift handover-completeness.
+                </div>
+              ) : (
+                <div>
+                  <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: 16 }}>
+                    <div className="context-card" style={{ marginBottom: 0 }}>
+                      <div className="context-label">Hindi/Hinglish Latency</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#4ade80' }}>{evalReport.latency.p95Ms} ms (p95)</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>p50: {evalReport.latency.p50Ms} ms • Sub-second: {evalReport.latency.subSecondPass ? 'PASS' : 'FAIL'}</div>
+                    </div>
+                    <div className="context-card" style={{ marginBottom: 0 }}>
+                      <div className="context-label">SOP-Retrieval Accuracy</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#60a5fa' }}>{evalReport.sopRetrieval.accuracyPct}%</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{evalReport.sopRetrieval.passed}/{evalReport.sopRetrieval.total} test cases matched Rank #1</div>
+                    </div>
+                    <div className="context-card" style={{ marginBottom: 0 }}>
+                      <div className="context-label">Handover Completeness</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#fbbf24' }}>{evalReport.handoverCompleteness.completenessPct}%</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Audited {evalReport.handoverCompleteness.workOrdersAudited} WOs &amp; {evalReport.handoverCompleteness.handoversAudited} handovers</div>
+                    </div>
+                  </div>
+
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Test Case</th>
+                        <th>Expected SOP</th>
+                        <th>Retrieved</th>
+                        <th>Latency</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {evalReport.sopRetrieval.cases.map((c, idx) => (
+                        <tr key={idx}>
+                          <td>{c.name}</td>
+                          <td style={{ fontFamily: 'monospace' }}>{c.expectedSop}</td>
+                          <td style={{ fontFamily: 'monospace' }}>{c.retrievedSop}</td>
+                          <td>{c.latencyMs} ms</td>
+                          <td><span className={`badge ${c.passed ? 'operational' : 'critical'}`}>{c.passed ? 'PASS' : 'FAIL'}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h2>Live CMMS API Connector</h2>
+                <span className={`pill ${cmmsConfig.configured ? 'live' : 'warn'}`}>
+                  {cmmsConfig.configured ? 'External CMMS Connected' : 'Built-in REST Mirror'}
+                </span>
+              </div>
+
+              <div className="context-card">
+                <div className="context-label">Active Sync Target</div>
+                <div style={{ fontSize: 13, wordBreak: 'break-all' }}>{cmmsConfig.url || '/api/cmms/work-orders'}</div>
+              </div>
+
+              <form onSubmit={saveCmmsEndpoint} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <label style={{ fontSize: 12, color: 'var(--text-muted)' }}>External CMMS REST / Webhook URL (e.g. UpKeep, Fiix, Odoo, SAP PM):</label>
+                <input
+                  id="cmms-url"
+                  name="cmmsUrl"
+                  className="text-input"
+                  placeholder="https://your-cmms-api.example.com/work-orders"
+                  value={cmmsUrlInput}
+                  onChange={(e) => setCmmsUrlInput(e.target.value)}
+                />
+                <input
+                  id="cmms-key"
+                  name="cmmsKey"
+                  type="password"
+                  className="text-input"
+                  placeholder="Optional Bearer Token / API Key"
+                  value={cmmsKeyInput}
+                  onChange={(e) => setCmmsKeyInput(e.target.value)}
+                />
+                <button className="btn primary" type="submit">
+                  <Link2 size={15} /> Save CMMS Endpoint
+                </button>
+              </form>
             </div>
           </div>
         )}

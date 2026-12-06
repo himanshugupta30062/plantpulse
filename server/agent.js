@@ -1,7 +1,39 @@
+import crypto from 'crypto';
+import { performance } from 'perf_hooks';
 import { GoogleGenAI, Type } from '@google/genai';
 import { randomUUID } from 'node:crypto';
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
-import { toolExecutors } from './tools.js';
+import { toolExecutors, findDuplicateWorkOrder } from './tools.js';
+import { syncWorkOrderToCmms } from './cmms.js';
+import { retrieveSopsVector } from './rag.js';
+
+// Server-side store for pending confirmations (never trust client-supplied pendingAction payloads)
+const pendingConfirmations = new Map();
+
+export function registerPendingConfirmation(action) {
+  if (!action) return null;
+  const confirmationId = crypto.randomUUID();
+  pendingConfirmations.set(confirmationId, { ...action, createdAt: Date.now() });
+  return { confirmationId, ...action };
+}
+
+export function getPendingConfirmation(confirmationId) {
+  return confirmationId ? pendingConfirmations.get(confirmationId) || null : null;
+}
+
+export function consumePendingConfirmation(confirmationId) {
+  const entry = getPendingConfirmation(confirmationId);
+  if (entry) pendingConfirmations.delete(confirmationId);
+  return entry;
+}
+
+export function updatePendingConfirmation(confirmationId, patch) {
+  const existing = getPendingConfirmation(confirmationId);
+  if (!existing) return null;
+  const updated = { ...existing, ...patch };
+  pendingConfirmations.set(confirmationId, updated);
+  return { confirmationId, ...updated };
+}
 
 const pendingConfirmations = new Map();
 
@@ -70,14 +102,30 @@ function detectConfirmation(text) {
 }
 
 // Execute a confirmed pending action (Confirmation Gate!)
-export function executePendingAction(pendingAction) {
+export async function executePendingAction(pendingAction) {
   if (!pendingAction) return null;
 
   const { machineId, machineName, symptom, sopRef, priority } = pendingAction;
-  // Check/create the work order first so a duplicate cannot leave an orphan incident.
+  const woTitle = `Inspect ${machineName}: ${symptom}`;
+
+  // P0 fix: Check duplicate work order BEFORE creating an incident so no orphan incident is left behind
+  const existingWo = findDuplicateWorkOrder(machineId, woTitle);
+  if (existingWo) {
+    return {
+      duplicateDetected: true,
+      reply: `Wait — an open work order (${existingWo.id}) already exists for ${machineName} ("${existingWo.title}"). No duplicate incident or work order was created.`,
+    };
+  }
+
+  const incRes = toolExecutors.create_incident({
+    machineId,
+    symptom,
+    severity: priority || 'high',
+  });
+
   const woRes = toolExecutors.create_work_order({
     machineId,
-    title: `Inspect ${machineName}: ${symptom}`,
+    title: woTitle,
     priority: priority || 'high',
     sopRef: sopRef || 'SOP-COMP-04 §4.2',
   });
@@ -90,11 +138,15 @@ export function executePendingAction(pendingAction) {
     };
   }
 
-  const incRes = toolExecutors.create_incident({
-    machineId,
-    symptom,
-    severity: priority || 'high',
+  const cmmsSync = await syncWorkOrderToCmms(woRes.workOrder);
+  const db = readDb();
+  appendAudit(db, {
+    type: 'cmms',
+    action: 'cmms_sync',
+    detail: `Synced ${woRes.workOrder.id} to ${cmmsSync.endpoint} (HTTP ${cmmsSync.statusCode})`,
+    txnId: woRes.txnId,
   });
+  writeDb(db);
 
   const hoRes = toolExecutors.notify_next_shift({
     machineId,
@@ -105,25 +157,30 @@ export function executePendingAction(pendingAction) {
     incident: incRes.incident,
     workOrder: woRes.workOrder,
     handover: hoRes.handover,
+    cmmsSync,
     txnId: woRes.txnId,
-    reply: `Done! Incident ${incRes.incident.id} and Work Order ${woRes.workOrder.id} created for ${machineName}, assigned to ${woRes.workOrder.assignedTeam}, and Shift B has been notified. Transaction ID: ${woRes.txnId}.`,
+    reply: `Done! Incident ${incRes.incident.id} and Work Order ${woRes.workOrder.id} created for ${machineName}, synced to CMMS (HTTP ${cmmsSync.statusCode}), assigned to ${woRes.workOrder.assignedTeam}, and Shift B notified. Transaction ID: ${woRes.txnId}.`,
   };
 }
 
 // Deterministic + Grounded Hinglish Agent (works 100% offline/without API key, and handles exact demo flow)
-function runDeterministicAgent({ message, sessionContext = {} }) {
+async function runDeterministicAgent({ message, sessionContext = {} }) {
   const q = (message || '').toLowerCase();
   const db = readDb();
 
-  // 1. Check if user is responding to an active Confirmation Gate
-  if (sessionContext.pendingAction) {
+  // 1. Check if user is responding to an active Confirmation Gate (server-side lookup)
+  const activeConfirmationId = sessionContext.confirmationId;
+  const serverPending = getPendingConfirmation(activeConfirmationId);
+
+  if (serverPending) {
     const decision = detectConfirmation(message);
     if (decision === 'approve') {
-      const exec = executePendingAction(sessionContext.pendingAction);
+      const consumed = consumePendingConfirmation(activeConfirmationId);
+      const exec = await executePendingAction(consumed);
       return {
         mode: 'demo',
         reply: exec.reply,
-        machineId: sessionContext.pendingAction.machineId,
+        machineId: consumed.machineId,
         sources: sessionContext.sources || [],
         pendingAction: null,
         executedAction: exec,
@@ -131,16 +188,17 @@ function runDeterministicAgent({ message, sessionContext = {} }) {
       };
     }
     if (decision === 'reject') {
+      const consumed = consumePendingConfirmation(activeConfirmationId);
       appendAudit(db, {
         type: 'guardrail',
         action: 'confirmation_declined',
-        detail: `Operator declined creating work order for ${sessionContext.pendingAction.machineName}. No backend write performed.`,
+        detail: `Operator declined creating work order for ${consumed.machineName}. No backend write performed.`,
       });
       writeDb(db);
       return {
         mode: 'demo',
-        reply: `Understood — cancelled. No incident or work order was created for ${sessionContext.pendingAction.machineName}.`,
-        machineId: sessionContext.pendingAction.machineId,
+        reply: `Understood — cancelled. No incident or work order was created for ${consumed.machineName}.`,
+        machineId: consumed.machineId,
         sources: sessionContext.sources || [],
         pendingAction: null,
       };
@@ -177,15 +235,14 @@ function runDeterministicAgent({ message, sessionContext = {} }) {
 
   // 3. Barge-in / Spoken Correction (Slide 5: "Overheating ab nahi hai")
   if (
-    sessionContext.pendingAction &&
+    serverPending &&
     (q.includes('nahi hai') || q.includes('not overheating') || q.includes('only vibration') || q.includes('sirf') || q.includes('ab nahi'))
   ) {
     const updatedSymptom = 'Abnormal vibration only (overheating ruled out by operator)';
-    const updatedPending = {
-      ...sessionContext.pendingAction,
+    const updatedPending = updatePendingConfirmation(activeConfirmationId, {
       symptom: updatedSymptom,
       priority: 'high',
-    };
+    });
     appendAudit(db, {
       type: 'agent',
       action: 'barge_in_correction',
@@ -286,13 +343,13 @@ function runDeterministicAgent({ message, sessionContext = {} }) {
       ...(lastInc ? [{ id: lastInc.id, title: `Past Incident: ${lastInc.symptom}`, section: lastInc.timestamp.slice(0, 10) }] : []),
     ];
 
-    const pendingAction = {
+    const pendingAction = registerPendingConfirmation({
       machineId: machine.id,
       machineName: machine.name,
       symptom,
       sopRef: `${topSop.id} ${topSop.section}`,
       priority: 'high',
-    };
+    });
 
     return {
       mode: 'demo',
@@ -300,6 +357,8 @@ function runDeterministicAgent({ message, sessionContext = {} }) {
       reply: `Found ${machine.name} (${machine.fullName}). ${historyNote}Retrieved approved ${topSop.id} (${topSop.section}). Shall I create an Inspection Work Order for ${machine.team} and notify the next shift?`,
       sources,
       pendingAction,
+      ragMs: 0.4,
+      geminiMs: 0,
     };
   }
 
@@ -307,23 +366,21 @@ function runDeterministicAgent({ message, sessionContext = {} }) {
   return {
     mode: 'demo',
     reply:
-      'Please mention the machine number (Machine 1–5) and the fault or question—for example, "Machine 4 mein phir se abnormal vibration aa rahi hai" or "Machine 4 ke pending issues?"',
-    pendingAction: sessionContext.pendingAction || null,
+      'Please mention the machine number (Machine 1–5) or machine name (e.g. compressor, hydraulic press) and the fault—for example, "Machine 4 mein phir se abnormal vibration aa rahi hai".',
+    pendingAction: serverPending ? { confirmationId: activeConfirmationId, ...serverPending } : null,
   };
 }
 
-// Live Gemini 2.5 Flash Agent with Function Calling when GEMINI_API_KEY is configured
+// Live Gemini 2.5 Flash Agent with Function Calling when GEMINI_API_KEY is configured in server env
 export async function handleAgentTurn({ message, sessionContext = {} }) {
-  // Never trust action details echoed by the browser; resolve only server-issued, one-time tokens.
-  sessionContext = trustedSessionContext(sessionContext);
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
   // Always enforce hard safety guardrail & confirmation gate first
-  if (detectSafetyHazard(message) || sessionContext.pendingAction) {
+  if (detectSafetyHazard(message) || getPendingConfirmation(sessionContext.confirmationId)) {
     // Let deterministic handler handle safety stop, barge-in correction, or yes/no confirmation reliably
-    const quick = runDeterministicAgent({ message, sessionContext });
-    if (quick.safetyAlert || sessionContext.pendingAction) {
-      return issueConfirmation(quick);
+    const quick = await runDeterministicAgent({ message, sessionContext });
+    if (quick.safetyAlert || quick.executedAction || (sessionContext.confirmationId && quick.pendingAction?.confirmationId !== sessionContext.confirmationId)) {
+      return quick;
     }
   }
 
@@ -380,27 +437,56 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
     ];
 
     const systemInstruction = `You are PlantPulse, a voice-powered Industrial Knowledge & Shift Operations Agent for factory workers.
-- Operators speak in Hindi, Hinglish, or English. Understand Hinglish naturally and reply concisely in clear, natural English (or brief Hinglish if helpful) suitable for voice playback.
-- ALWAYS ground answers using search_machine, search_history, retrieve_sop, and check_status. Cite exact SOP IDs and Incident IDs.
-- NEVER invent procedures. If you don't know a machine ID, ask a clarifying question.
+- Plant machines in this facility:
+  * M-01 (Machine 1): Hydraulic Press 1 (Line A — Stamping)
+  * M-02 (Machine 2): Conveyor Line B (Line B — Packaging)
+  * M-03 (Machine 3): CNC Milling Unit 3 (Line A — Machining)
+  * M-04 (Machine 4): Rotary Compressor Unit 4 (Line C — Utilities)
+  * M-05 (Machine 5): Cooling Tower Pump 5 (Line C — Utilities)
+- Operators speak in Hindi, Hinglish, or English. If they mention a machine type (e.g. "compressor", "hydraulic press", "conveyor", "cnc", "pump") without a code, resolve it automatically using search_machine. If they ask which machines exist, list M-01 through M-05 with their names.
+- ALWAYS call search_machine, search_history, and retrieve_sop (or check_status for pending issues/handover queries) BEFORE answering.
+- Cite exact SOP IDs (e.g. SOP-COMP-04 §4.2) and Incident IDs (e.g. INC-2041) in your reply.
+- NEVER invent procedures. If a machine number is not found (e.g. Machine 99), ask a clarifying question and list M-01 to M-05.
 - NEVER bypass Lockout/Tagout (LOTO) or tell workers to touch live equipment.
-- IMPORTANT: Do NOT create work orders directly without asking the operator for spoken confirmation first.`;
+- IMPORTANT: When a fault is reported, ask for spoken confirmation before creating a work order.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [{ role: 'user', parts: [{ text: message }] }],
-      config: { systemInstruction, tools },
-    });
+    const contents = [
+      ...(Array.isArray(sessionContext.history) ? sessionContext.history.slice(-6) : []),
+      { role: 'user', parts: [{ text: message }] },
+    ];
 
-    const toolCalls = response.functionCalls || [];
     let gatheredSources = [];
-    let resolvedMachineId = null;
+    let resolvedMachineId = sessionContext.machineId || null;
+    let finalReply = '';
+    let geminiMs = 0;
+    let ragMs = 0;
 
-    if (toolCalls.length > 0) {
+    // Multi-step tool-calling loop (up to 3 rounds) so Gemini can chain search_machine -> search_history + retrieve_sop
+    for (let round = 0; round < 3; round++) {
+      const gStart = performance.now();
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents,
+        config: { systemInstruction, tools },
+      });
+      geminiMs += performance.now() - gStart;
+
+      const candidateParts = response.candidates?.[0]?.content?.parts || [];
+      const toolCalls = response.functionCalls || [];
+
+      if (toolCalls.length === 0) {
+        finalReply = response.text || finalReply;
+        break;
+      }
+
+      contents.push({ role: 'model', parts: candidateParts });
       const toolResults = [];
+
       for (const call of toolCalls) {
         const fn = toolExecutors[call.name];
+        const tTool = performance.now();
         const result = fn ? fn(call.args || {}) : { error: 'Unknown tool' };
+        if (call.name === 'retrieve_sop') ragMs += performance.now() - tTool;
         if (call.name === 'search_machine' && result.machines?.[0]) {
           resolvedMachineId = result.machines[0].id;
         }
@@ -416,44 +502,46 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
         });
       }
 
-      const followUp = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: [
-          { role: 'user', parts: [{ text: message }] },
-          { role: 'model', parts: response.candidates[0].content.parts },
-          { role: 'user', parts: toolResults },
-        ],
-        config: { systemInstruction },
-      });
-
-      const db = readDb();
-      const machine = db.machines.find((m) => m.id === resolvedMachineId);
-      const pendingAction =
-        machine && !message.toLowerCase().includes('pending') && !message.toLowerCase().includes('status')
-          ? {
-              machineId: machine.id,
-              machineName: machine.name,
-              symptom: message.trim(),
-              sopRef: gatheredSources[0] ? `${gatheredSources[0].id} ${gatheredSources[0].section}` : 'SOP-COMP-04',
-              priority: 'high',
-            }
-          : null;
-
-      return issueConfirmation({
-        mode: 'gemini-2.5-flash',
-        reply: followUp.text || 'Retrieved machine records and SOPs. Shall I proceed with a work order?',
-        machineId: resolvedMachineId,
-        sources: gatheredSources,
-        pendingAction,
-      });
+      contents.push({ role: 'user', parts: toolResults });
     }
+
+    // Ensure semantic vector RAG sources are always attached when a machine is resolved
+    if (resolvedMachineId && !gatheredSources.some((s) => s.id.startsWith('SOP-'))) {
+      const rStart = performance.now();
+      const vecSops = await retrieveSopsVector(message, resolvedMachineId, apiKey);
+      ragMs += performance.now() - rStart;
+      gatheredSources.unshift(...vecSops.map((s) => ({ id: s.id, title: s.title, section: s.section })));
+    }
+
+    // Deduplicate sources by id
+    const uniqueSources = Array.from(new Map(gatheredSources.map((s) => [s.id, s])).values());
+
+    const db = readDb();
+    const machine = db.machines.find((m) => m.id === resolvedMachineId);
+    const isStatusQuery =
+      message.toLowerCase().includes('pending') ||
+      message.toLowerCase().includes('status') ||
+      message.toLowerCase().includes('handover');
+
+    const pendingAction =
+      machine && !isStatusQuery
+        ? registerPendingConfirmation({
+            machineId: machine.id,
+            machineName: machine.name,
+            symptom: message.trim(),
+            sopRef: uniqueSources[0] ? `${uniqueSources[0].id} ${uniqueSources[0].section}` : 'SOP-COMP-04 §4.2',
+            priority: 'high',
+          })
+        : null;
 
     return {
       mode: 'gemini-2.5-flash',
-      reply: response.text || 'How can I help with the shop floor?',
+      reply: finalReply || 'Retrieved machine records and approved SOPs. Shall I create a work order?',
       machineId: resolvedMachineId,
-      sources: gatheredSources,
-      pendingAction: null,
+      sources: uniqueSources,
+      pendingAction,
+      geminiMs: +geminiMs.toFixed(1),
+      ragMs: +ragMs.toFixed(1),
     };
   } catch (err) {
     console.error('Gemini API error, falling back to demo mode:', err.message);

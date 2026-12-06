@@ -1,24 +1,43 @@
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
 import { retrieveSops } from './rag.js';
 
+export function findDuplicateWorkOrder(machineId, title) {
+  const db = readDb();
+  return db.workOrders.find(
+    (w) =>
+      w.machineId === machineId &&
+      w.status !== 'completed' &&
+      w.title.toLowerCase() === (title || '').toLowerCase()
+  );
+}
+
 // All 9 Tool API functions matching Architecture Slide 7
 export const toolExecutors = {
   search_machine({ query }) {
     const db = readDb();
     const q = (query || '').toLowerCase().trim();
-    const numMatch = q.match(/(?:machine\s*|m[-\s]?)(\d+)/i);
+    const numMatch = q.match(/(?:machine\s*|मशीन\s*|m[-\s]?)(\d+)/i);
     let matches = [];
     if (numMatch) {
       const num = parseInt(numMatch[1], 10);
       const id = `M-${String(num).padStart(2, '0')}`;
       matches = db.machines.filter((m) => m.id === id);
     } else {
-      matches = db.machines.filter(
-        (m) =>
+      const aliases = {
+        'M-01': ['hydraulic', 'press', 'stamping'],
+        'M-02': ['conveyor', 'belt', 'packaging'],
+        'M-03': ['cnc', 'milling', 'spindle'],
+        'M-04': ['compressor', 'rotary', 'utilities'],
+        'M-05': ['pump', 'cooling', 'tower'],
+      };
+      matches = db.machines.filter((m) => {
+        const direct =
           m.name.toLowerCase().includes(q) ||
           m.fullName.toLowerCase().includes(q) ||
-          m.id.toLowerCase().includes(q)
-      );
+          m.id.toLowerCase().includes(q);
+        const aliasHit = (aliases[m.id] || []).some((kw) => q.includes(kw));
+        return direct || aliasHit;
+      });
     }
     appendAudit(db, {
       type: 'tool',

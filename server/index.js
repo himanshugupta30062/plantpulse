@@ -3,9 +3,17 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { GoogleGenAI } from '@google/genai';
 import { readDb, writeDb, resetDb, appendAudit } from './db.js';
 import { SOP_DOCUMENTS, retrieveSops } from './rag.js';
-import { handleAgentTurn, executePendingAction, consumePendingConfirmation } from './agent.js';
+import {
+  handleAgentTurn,
+  executePendingAction,
+  consumePendingConfirmation,
+  getPendingConfirmation,
+} from './agent.js';
+import { getCmmsConfig, setCmmsConfig, syncWorkOrderToCmms } from './cmms.js';
+import { runValidationSuite } from './eval.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -41,6 +49,7 @@ app.get('/api/sops', (req, res) => {
 });
 
 app.post('/api/agent/turn', async (req, res) => {
+  const t0 = performance.now();
   try {
     const { message, sessionContext } = req.body || {};
     if (!message || !String(message).trim()) {
@@ -50,33 +59,34 @@ app.post('/api/agent/turn', async (req, res) => {
       message: String(message),
       sessionContext: sessionContext || {},
     });
-    res.json(result);
+    res.json({ ...result, serverMs: +(performance.now() - t0).toFixed(2) });
   } catch (err) {
     console.error('Agent turn failed:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.post('/api/agent/confirm', (req, res) => {
+app.post('/api/agent/confirm', async (req, res) => {
   const { confirmationId, approved } = req.body || {};
-  const pendingAction = consumePendingConfirmation(confirmationId);
-  if (!pendingAction) {
-    return res.status(409).json({ error: 'Confirmation expired or already used. Please submit the fault again.' });
+  const serverAction = getPendingConfirmation(confirmationId);
+  if (!serverAction) {
+    return res.status(400).json({ error: 'Invalid or expired confirmationId' });
   }
+  const consumed = consumePendingConfirmation(confirmationId);
   if (!approved) {
     const db = readDb();
     appendAudit(db, {
       type: 'guardrail',
       action: 'confirmation_declined',
-      detail: `Operator declined creating work order for ${pendingAction.machineName}.`,
+      detail: `Operator declined creating work order for ${consumed.machineName}.`,
     });
     writeDb(db);
     return res.json({
-      reply: `Cancelled. No incident or work order created for ${pendingAction.machineName}.`,
+      reply: `Cancelled. No incident or work order created for ${consumed.machineName}.`,
       pendingAction: null,
     });
   }
-  const exec = executePendingAction(pendingAction);
+  const exec = await executePendingAction(consumed);
   res.json({ ...exec, pendingAction: null });
 });
 
@@ -100,9 +110,66 @@ app.patch('/api/work-orders/:id', (req, res) => {
   res.json({ workOrder: wo });
 });
 
+app.post('/api/test-key', async (req, res) => {
+  const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!key) {
+    return res.json({ valid: false, status: 'missing', message: 'GEMINI_API_KEY is not set in server environment.' });
+  }
+  try {
+    const ai = new GoogleGenAI({ apiKey: key });
+    const out = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
+    });
+    res.json({ valid: true, status: 'active', message: `Gemini 2.5 Flash Live (${out.text?.trim() || 'OK'})` });
+  } catch (err) {
+    res.json({ valid: false, status: 'error', message: err.message || 'API key test failed' });
+  }
+});
+
+app.get('/api/cmms/config', (req, res) => {
+  res.json(getCmmsConfig());
+});
+
+app.post('/api/cmms/config', (req, res) => {
+  const { url, apiKey } = req.body || {};
+  res.json(setCmmsConfig({ url, apiKey }));
+});
+
+app.get('/api/cmms/work-orders', (req, res) => {
+  const db = readDb();
+  res.json({ count: db.workOrders.length, workOrders: db.workOrders });
+});
+
+app.post('/api/cmms/sync/:id', async (req, res) => {
+  const db = readDb();
+  const wo = db.workOrders.find((w) => w.id === req.params.id);
+  if (!wo) return res.status(404).json({ error: 'Work order not found' });
+  const syncRes = await syncWorkOrderToCmms(wo);
+  appendAudit(db, {
+    type: 'cmms',
+    action: 'manual_cmms_sync',
+    detail: `Synced ${wo.id} to ${syncRes.endpoint} (HTTP ${syncRes.statusCode})`,
+    txnId: wo.txnId,
+  });
+  writeDb(db);
+  res.json(syncRes);
+});
+
+app.get('/api/eval/run', (req, res) => {
+  res.json(runValidationSuite());
+});
+
 app.post('/api/reset', (req, res) => {
-  if (process.env.NODE_ENV === 'production') {
-    return res.status(404).json({ error: 'Demo reset is disabled in production.' });
+  const isProd = process.env.NODE_ENV === 'production';
+  const adminToken = process.env.ADMIN_RESET_TOKEN;
+  const allowDemoReset = process.env.ALLOW_DEMO_RESET === 'true';
+
+  if (isProd && !allowDemoReset) {
+    const provided = req.headers['x-admin-token'];
+    if (!adminToken || provided !== adminToken) {
+      return res.status(403).json({ error: 'Reset is disabled in production without valid admin token.' });
+    }
   }
   const fresh = resetDb();
   res.json({ ...fresh, sops: SOP_DOCUMENTS });
