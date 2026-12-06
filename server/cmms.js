@@ -188,7 +188,11 @@ async function syncWorkOrderToMaintainX(workOrder, {
       message: response.ok
         ? 'MaintainX accepted the idempotent work-order upsert.'
         : `MaintainX rejected the work-order request (HTTP ${response.status}).`,
-      error: response.ok ? null : responseBody.message || responseBody.error || null,
+      error: response.ok
+        ? null
+        : responseBody.message ||
+          responseBody.error ||
+          (Object.keys(responseBody).length ? JSON.stringify(responseBody) : null),
       payload,
     };
   } catch (error) {
