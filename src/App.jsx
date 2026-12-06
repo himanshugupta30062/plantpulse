@@ -186,7 +186,7 @@ export default function App() {
       document.head.appendChild(script);
     }
     return () => { cancelled = true; };
-  }, [authConfig?.clientId, authConfig?.enabled, theme]);
+  }, [authConfig?.clientId, authConfig?.enabled, theme, showAdminSignIn]);
 
   useEffect(() => {
     refreshState();
