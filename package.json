@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "concurrently \"node server/index.js\" \"vite\"",
     "build": "vite build",
+    "test": "node --test",
     "start": "NODE_ENV=production node server/index.js"
   },
   "dependencies": {
