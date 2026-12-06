@@ -174,28 +174,10 @@ async function syncWorkOrderToMaintainX(workOrder, {
       body: JSON.stringify(mxBody),
       signal: AbortSignal.timeout(10000),
     });
-    let rawText = await response.text();
+    const rawText = await response.text();
 
-    // If MaintainX rejects external-ID PATCH (400/404, e.g. plan/org lacks externalId upsert), fall back to POST /workorders
-    if (!response.ok && (response.status === 400 || response.status === 404)) {
-      const postEndpoint = `${baseUrl.replace(/\/+$/, '')}/workorders`;
-      const { externalId: _omit, ...postBody } = mxBody;
-      const postResp = await fetchImpl(postEndpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(postBody),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (postResp.ok) {
-        response = postResp;
-        rawText = await postResp.text();
-      } else {
-        const postErrText = await postResp.text();
-        rawText = `PATCH ${response.status}: ${rawText} | POST ${postResp.status}: ${postErrText}`;
-        response = postResp;
-      }
-    }
-
+    // Never fall back to POST: a timeout or retry after a successful POST could
+    // create a second remote work order because POST has no external-ID upsert key.
     let responseBody = {};
     try { responseBody = rawText ? JSON.parse(rawText) : {}; } catch { responseBody = {}; }
     const remoteId = responseBody.id ?? responseBody.externalId ?? responseBody.workOrder?.id ?? null;
