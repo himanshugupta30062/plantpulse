@@ -69,6 +69,9 @@ export default function App() {
   const [voiceBenchmarkStatus, setVoiceBenchmarkStatus] = useState('idle');
   const [voiceBenchmarkResult, setVoiceBenchmarkResult] = useState(null);
   const [voiceBenchmarkError, setVoiceBenchmarkError] = useState('');
+  const [liveBenchmarkStatus, setLiveBenchmarkStatus] = useState('idle');
+  const [liveBenchmarkResult, setLiveBenchmarkResult] = useState(null);
+  const [liveBenchmarkError, setLiveBenchmarkError] = useState('');
 
   const recognitionRef = useRef(null);
   const liveVoiceRef = useRef(null);
@@ -283,6 +286,52 @@ export default function App() {
     }
   }
 
+  async function startGeminiLiveBenchmark() {
+    if (loading || listening || liveBenchmarkStatus === 'connecting' || liveBenchmarkStatus === 'listening' || liveBenchmarkStatus === 'processing') return;
+    setLiveBenchmarkError('');
+    setLiveBenchmarkResult(null);
+    setLiveBenchmarkStatus('connecting');
+    stopSpeaking();
+
+    const live = new GeminiLiveMicrophone({
+      onStatus: (status) => {
+        if (status === 'listening') setLiveBenchmarkStatus('listening');
+        else if (status === 'error') setLiveBenchmarkStatus('error');
+      },
+      onTranscript: (transcript, liveMetrics) => {
+        const clean = String(transcript || '').trim();
+        live.stop();
+        liveVoiceRef.current = null;
+        if (!clean) {
+          setLiveBenchmarkStatus('error');
+          setLiveBenchmarkError('Gemini Live ended without a transcript. Try again.');
+          return;
+        }
+        setLiveBenchmarkStatus('processing');
+        sendMessage(clean, {
+          mode: 'gemini_live',
+          runId: `gemini-live-${Date.now()}`,
+          expectedText: voiceBenchmarkExpected,
+          liveMetrics,
+          transcriptAt: performance.now(),
+        });
+      },
+      onError: (message) => {
+        setLiveBenchmarkStatus('error');
+        setLiveBenchmarkError(message);
+      },
+    });
+    liveVoiceRef.current = live;
+    try {
+      await live.start();
+    } catch (error) {
+      live.stop();
+      liveVoiceRef.current = null;
+      setLiveBenchmarkStatus('error');
+      setLiveBenchmarkError(error.message || 'Could not start Gemini Live benchmark.');
+    }
+  }
+
   function exportVoiceBenchmark() {
     if (!voiceBenchmarkResult) return;
     const blob = new Blob([JSON.stringify(voiceBenchmarkResult, null, 2)], { type: 'application/json' });
@@ -358,7 +407,29 @@ export default function App() {
         },
       ]);
 
-      if (voiceRun) {
+      if (voiceRun?.mode === 'gemini_live') {
+        setLiveBenchmarkResult({
+          runId: voiceRun.runId,
+          timestamp: new Date().toISOString(),
+          recognizer: 'Gemini Live streaming transcription',
+          language: speechLang,
+          expectedText: voiceRun.expectedText,
+          recognizedText: trimmed,
+          wordErrorRate: calculateWordErrorRate(voiceRun.expectedText, trimmed),
+          ...voiceRun.liveMetrics,
+          transcriptToAgentResponseMs: Math.round(responseReceivedAt - voiceRun.transcriptAt),
+          agentRequestMs: Math.round(responseReceivedAt - requestStartedAt),
+          backendReportedMs: data.serverMs ?? null,
+          firstAudioAfterAgentResponseMs: null,
+          measurementNotes: {
+            transcriptLatency: 'Measured from Gemini Live final transcript callback to browser receipt of the PlantPulse agent response.',
+            audioLevel: 'Relative microphone PCM level in dBFS; not calibrated dBA.',
+            firstAudio: 'Browser speechSynthesis onstart event; not acoustic loopback.',
+            scope: 'Client-side prototype timing; requires repeated controlled runs and real factory-noise recordings before performance claims.',
+          },
+        });
+        setLiveBenchmarkStatus('response_ready');
+      } else if (voiceRun) {
         const recognitionToResponseMs = Math.round(responseReceivedAt - voiceRun.recognitionEndedAt);
         const result = {
           runId: voiceRun.runId,
@@ -390,23 +461,36 @@ export default function App() {
 
       speakText(data.reply, voiceRun ? {
         onStart: (audioStartedAt) => {
-          setVoiceBenchmarkResult((previous) => previous?.runId === voiceRun.runId
-            ? {
-                ...previous,
-                firstAudioAfterRecognitionMs: Math.round(audioStartedAt - voiceRun.recognitionEndedAt),
-                firstAudioAfterAgentResponseMs: Math.round(audioStartedAt - responseReceivedAt),
-              }
-            : previous);
-          if (voiceRun.expectedText) setVoiceBenchmarkStatus('complete');
+          if (voiceRun.mode === 'gemini_live') {
+            setLiveBenchmarkResult((previous) => previous?.runId === voiceRun.runId
+              ? { ...previous, firstAudioAfterAgentResponseMs: Math.round(audioStartedAt - responseReceivedAt) }
+              : previous);
+            setLiveBenchmarkStatus('complete');
+          } else {
+            setVoiceBenchmarkResult((previous) => previous?.runId === voiceRun.runId
+              ? {
+                  ...previous,
+                  firstAudioAfterRecognitionMs: Math.round(audioStartedAt - voiceRun.recognitionEndedAt),
+                  firstAudioAfterAgentResponseMs: Math.round(audioStartedAt - responseReceivedAt),
+                }
+              : previous);
+            if (voiceRun.expectedText) setVoiceBenchmarkStatus('complete');
+          }
         },
         onError: (error) => {
-          if (voiceRun.expectedText) {
+          if (voiceRun.mode === 'gemini_live') {
+            setLiveBenchmarkStatus('response_ready');
+            setLiveBenchmarkError(`Agent response received, but browser speech playback failed: ${error}`);
+          } else if (voiceRun.expectedText) {
             setVoiceBenchmarkStatus('response_ready');
             setVoiceBenchmarkError(`Agent response received, but browser speech playback failed: ${error}`);
           }
         },
         onUnavailable: () => {
-          if (voiceRun.expectedText) {
+          if (voiceRun.mode === 'gemini_live') {
+            setLiveBenchmarkStatus('response_ready');
+            setLiveBenchmarkError('Agent response received. Turn on Voice On to measure first spoken response.');
+          } else if (voiceRun.expectedText) {
             setVoiceBenchmarkStatus('response_ready');
             setVoiceBenchmarkError('Agent response received. Turn on Voice On to measure first spoken response.');
           }
