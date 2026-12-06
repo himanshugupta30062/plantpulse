@@ -25,7 +25,7 @@ const TABS = [
   { id: 'workorders', num: 3, label: 'Work Orders', icon: Wrench },
   { id: 'handover', num: 4, label: 'Shift Handover', icon: ArrowRightLeft },
   { id: 'activity', num: 5, label: 'Activity History', icon: Activity },
-  { id: 'validation', num: 6, label: 'System Health & Connections', icon: FlaskConical },
+  { id: 'validation', num: 6, label: 'Validation & CMMS', icon: FlaskConical },
 ];
 
 const DEMO_PROMPTS = [
@@ -1640,7 +1640,7 @@ export default function App() {
                 <div>
                   <h2>AI quality checks</h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                    Check whether PlantPulse finds the right maintenance instructions and captures important shift details. The sections below also show optional voice tests and maintenance software connection status. These prototype results do not prove performance in a live factory.
+                    Check whether PlantPulse finds the right maintenance instructions and captures important shift details. The sections below also show optional voice tests and CMMS connection status. These prototype results do not prove performance in a live factory.
                   </div>
                 </div>
                 <button className="btn primary" onClick={runValidation}>
@@ -2031,7 +2031,7 @@ export default function App() {
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2>Maintenance software connection</h2>
+                  <h2>CMMS connection</h2>
                   <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
                     Check whether maintenance tasks created in PlantPulse are being accepted by the plant’s maintenance software, such as MaintainX.
                   </p>
