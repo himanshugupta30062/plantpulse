@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { calculateWordErrorRate, summarizeAudioLevels } from './voiceMetrics.js';
 import {
   Mic,
   MicOff,
@@ -62,8 +63,13 @@ export default function App() {
   const [cmmsSyncResults, setCmmsSyncResults] = useState({});
   const [cmmsSyncLoading, setCmmsSyncLoading] = useState(null);
   const [evalError, setEvalError] = useState('');
+  const [voiceBenchmarkExpected, setVoiceBenchmarkExpected] = useState('मशीन नंबर 3 में बार-बार vibration हो रही है। संभावित कारण और recommended action बताओ।');
+  const [voiceBenchmarkStatus, setVoiceBenchmarkStatus] = useState('idle');
+  const [voiceBenchmarkResult, setVoiceBenchmarkResult] = useState(null);
+  const [voiceBenchmarkError, setVoiceBenchmarkError] = useState('');
 
   const recognitionRef = useRef(null);
+  const voiceMeterRef = useRef(null);
   const chatEndRef = useRef(null);
 
   async function refreshState() {
@@ -85,12 +91,17 @@ export default function App() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  function speakText(text) {
-    if (!voiceOutput || !('speechSynthesis' in window)) return;
+  function speakText(text, hooks = {}) {
+    if (!voiceOutput || !('speechSynthesis' in window)) {
+      hooks.onUnavailable?.();
+      return;
+    }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'en-IN';
     utter.rate = 1.02;
+    utter.onstart = () => hooks.onStart?.(performance.now());
+    utter.onerror = (event) => hooks.onError?.(event.error || 'speech_synthesis_error');
     window.speechSynthesis.speak(utter);
   }
 
@@ -100,7 +111,179 @@ export default function App() {
     }
   }
 
-  async function sendMessage(textToSend) {
+  function sampleAudioFrame(analyser) {
+    const buffer = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(buffer);
+    let sumSquares = 0;
+    let peak = 0;
+    for (const value of buffer) {
+      sumSquares += value * value;
+      peak = Math.max(peak, Math.abs(value));
+    }
+    return { rms: Math.sqrt(sumSquares / buffer.length), peak };
+  }
+
+  function stopVoiceMeter() {
+    const meter = voiceMeterRef.current;
+    if (!meter) return null;
+    if (meter.intervalId) window.clearInterval(meter.intervalId);
+    const speechLevels = summarizeAudioLevels(meter.speechSamples);
+    meter.stream.getTracks().forEach((track) => track.stop());
+    meter.audioContext.close().catch(() => {});
+    voiceMeterRef.current = null;
+    return speechLevels;
+  }
+
+  function startSpeechRecognition({ expectedText = '', ambientNoise = null } = {}) {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      const message = 'SpeechRecognition is not supported in this browser. Use Chrome or Edge for this benchmark.';
+      setVoiceBenchmarkError(message);
+      setVoiceBenchmarkStatus('error');
+      alert(message);
+      return;
+    }
+
+    const rec = new SpeechRecognition();
+    rec.lang = speechLang;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    const run = {
+      expectedText,
+      ambientNoise,
+      recognitionStartedAt: performance.now(),
+      transcript: '',
+      transcriptReadyAt: null,
+      error: null,
+      finished: false,
+    };
+
+    if (voiceMeterRef.current) {
+      voiceMeterRef.current.intervalId = window.setInterval(() => {
+        if (voiceMeterRef.current?.analyser) {
+          voiceMeterRef.current.speechSamples.push(sampleAudioFrame(voiceMeterRef.current.analyser));
+        }
+      }, 50);
+    }
+
+    rec.onresult = (event) => {
+      run.transcript = Array.from(event.results)
+        .map((result) => result[0]?.transcript || '')
+        .join(' ')
+        .trim();
+      run.transcriptReadyAt = performance.now();
+    };
+
+    rec.onerror = (event) => {
+      run.error = event.error || 'speech_recognition_error';
+      if (expectedText) {
+        setVoiceBenchmarkError(`Speech recognition failed: ${run.error}`);
+      }
+    };
+
+    rec.onend = () => {
+      if (run.finished) return;
+      run.finished = true;
+      const recognitionEndedAt = performance.now();
+      setListening(false);
+      recognitionRef.current = null;
+      const speechLevels = stopVoiceMeter();
+
+      if (!run.transcript) {
+        if (expectedText) {
+          setVoiceBenchmarkStatus('error');
+          setVoiceBenchmarkError(run.error ? `Speech recognition failed: ${run.error}` : 'No transcript was returned. Try again closer to the microphone.');
+        }
+        return;
+      }
+
+      if (expectedText) {
+        setVoiceBenchmarkStatus('processing');
+        setVoiceBenchmarkError('');
+      }
+      sendMessage(run.transcript, {
+        runId: `voice-${Math.round(run.recognitionStartedAt)}`,
+        expectedText,
+        ambientNoise,
+        speechLevels,
+        recognitionStartedAt: run.recognitionStartedAt,
+        transcriptReadyAt: run.transcriptReadyAt,
+        recognitionEndedAt,
+      });
+    };
+
+    recognitionRef.current = rec;
+    setListening(true);
+    if (expectedText) setVoiceBenchmarkStatus('listening');
+    try {
+      rec.start();
+    } catch (error) {
+      setListening(false);
+      recognitionRef.current = null;
+      stopVoiceMeter();
+      setVoiceBenchmarkStatus('error');
+      setVoiceBenchmarkError(error.message || 'Could not start microphone recognition.');
+    }
+  }
+
+  async function startVoiceBenchmark() {
+    if (listening || loading) return;
+    setVoiceBenchmarkError('');
+    setVoiceBenchmarkResult(null);
+    setVoiceBenchmarkStatus('calibrating');
+    stopSpeaking();
+
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Microphone level measurement requires a secure context and getUserMedia support.');
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw new Error('Web Audio is not supported in this browser.');
+      }
+
+      const audioContext = new AudioContextClass();
+      await audioContext.resume();
+      const source = audioContext.createMediaStreamSource(stream);
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+
+      const calibrationFrames = [];
+      const calibrationEndsAt = performance.now() + 1500;
+      while (performance.now() < calibrationEndsAt) {
+        calibrationFrames.push(sampleAudioFrame(analyser));
+        await new Promise((resolve) => window.requestAnimationFrame(resolve));
+      }
+
+      const ambientNoise = summarizeAudioLevels(calibrationFrames);
+      if (!ambientNoise) throw new Error('Could not measure microphone input. Check the selected microphone.');
+
+      voiceMeterRef.current = { stream, audioContext, analyser, speechSamples: [], intervalId: null };
+      startSpeechRecognition({ expectedText: voiceBenchmarkExpected, ambientNoise });
+    } catch (error) {
+      stopVoiceMeter();
+      setVoiceBenchmarkStatus('error');
+      setVoiceBenchmarkError(error.message || 'Could not start the voice benchmark.');
+    }
+  }
+
+  function exportVoiceBenchmark() {
+    if (!voiceBenchmarkResult) return;
+    const blob = new Blob([JSON.stringify(voiceBenchmarkResult, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `plantpulse-voice-benchmark-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function sendMessage(textToSend, voiceRun = null) {
     const trimmed = (textToSend ?? input).trim();
     if (!trimmed || loading) return;
 
@@ -109,6 +292,7 @@ export default function App() {
     setMessages((prev) => [...prev, { role: 'operator', text: trimmed }]);
     setLoading(true);
     const t0 = performance.now();
+    const requestStartedAt = t0;
 
     try {
       const history = messages
@@ -133,7 +317,8 @@ export default function App() {
         }),
       });
       const data = await res.json();
-      setLatencyMs(Math.round(performance.now() - t0));
+      const responseReceivedAt = performance.now();
+      setLatencyMs(Math.round(responseReceivedAt - t0));
       setLatencyBreakdown({
         ragMs: data.ragMs ?? null,
         geminiMs: data.geminiMs ?? null,
@@ -161,7 +346,61 @@ export default function App() {
           mode: data.mode,
         },
       ]);
-      speakText(data.reply);
+
+      if (voiceRun) {
+        const recognitionToResponseMs = Math.round(responseReceivedAt - voiceRun.recognitionEndedAt);
+        const result = {
+          runId: voiceRun.runId,
+          timestamp: new Date().toISOString(),
+          language: speechLang,
+          expectedText: voiceRun.expectedText || null,
+          recognizedText: trimmed,
+          wordErrorRate: voiceRun.expectedText ? calculateWordErrorRate(voiceRun.expectedText, trimmed) : null,
+          recognitionSessionMs: Math.round(voiceRun.recognitionEndedAt - voiceRun.recognitionStartedAt),
+          transcriptFinalizationMs: voiceRun.transcriptReadyAt
+            ? Math.round(voiceRun.recognitionEndedAt - voiceRun.transcriptReadyAt)
+            : null,
+          agentRequestMs: Math.round(responseReceivedAt - requestStartedAt),
+          recognitionEndToAgentResponseMs: recognitionToResponseMs,
+          backendReportedMs: data.serverMs ?? null,
+          ambientNoise: voiceRun.ambientNoise,
+          speechLevel: voiceRun.speechLevels,
+          firstAudioAfterRecognitionMs: null,
+          firstAudioAfterAgentResponseMs: null,
+          measurementNotes: {
+            ambientNoise: 'Relative microphone level in dBFS; not calibrated dBA.',
+            firstAudio: 'Browser speechSynthesis onstart event; not acoustic loopback.',
+            recognitionSession: 'Includes operator speaking duration and browser recognition finalization.',
+          },
+        };
+        setVoiceBenchmarkResult(result);
+        if (voiceRun.expectedText) setVoiceBenchmarkStatus('response_ready');
+      }
+
+      speakText(data.reply, voiceRun ? {
+        onStart: (audioStartedAt) => {
+          setVoiceBenchmarkResult((previous) => previous?.runId === voiceRun.runId
+            ? {
+                ...previous,
+                firstAudioAfterRecognitionMs: Math.round(audioStartedAt - voiceRun.recognitionEndedAt),
+                firstAudioAfterAgentResponseMs: Math.round(audioStartedAt - responseReceivedAt),
+              }
+            : previous);
+          if (voiceRun.expectedText) setVoiceBenchmarkStatus('complete');
+        },
+        onError: (error) => {
+          if (voiceRun.expectedText) {
+            setVoiceBenchmarkStatus('response_ready');
+            setVoiceBenchmarkError(`Agent response received, but browser speech playback failed: ${error}`);
+          }
+        },
+        onUnavailable: () => {
+          if (voiceRun.expectedText) {
+            setVoiceBenchmarkStatus('response_ready');
+            setVoiceBenchmarkError('Agent response received. Turn on Voice On to measure first spoken response.');
+          }
+        },
+      } : {});
       await refreshState();
     } catch (err) {
       setMessages((prev) => [...prev, { role: 'safety', text: 'Connection error reaching PlantPulse API.' }]);
@@ -198,12 +437,6 @@ export default function App() {
   }
 
   function toggleMic() {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      alert('Web Speech API is not supported in this browser. Use Chrome/Edge or type / click the demo prompts below.');
-      return;
-    }
-
     if (listening && recognitionRef.current) {
       recognitionRef.current.stop();
       setListening(false);
@@ -211,22 +444,7 @@ export default function App() {
     }
 
     stopSpeaking(); // Barge-in support
-    const rec = new SpeechRecognition();
-    rec.lang = speechLang;
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-
-    rec.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      setListening(false);
-      sendMessage(transcript);
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-
-    recognitionRef.current = rec;
-    setListening(true);
-    rec.start();
+    startSpeechRecognition();
   }
 
   async function handleResetDemo() {
@@ -836,6 +1054,104 @@ export default function App() {
                   )}
                 </>
               )}
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Voice &amp; Acoustic Benchmark</h2>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                    Measure the current browser voice path before testing a streaming-audio implementation.
+                  </div>
+                </div>
+                <span className={`pill ${voiceBenchmarkStatus === 'complete' ? 'live' : 'warn'}`}>
+                  {voiceBenchmarkStatus === 'idle' ? 'Not run' : voiceBenchmarkStatus.replace('_', ' ')}
+                </span>
+              </div>
+
+              <div className="context-card" style={{ marginBottom: 14 }}>
+                <div className="context-label">Reference transcript (ground truth)</div>
+                <textarea
+                  value={voiceBenchmarkExpected}
+                  onChange={(event) => setVoiceBenchmarkExpected(event.target.value)}
+                  rows={3}
+                  style={{ width: '100%', resize: 'vertical', marginTop: 8, padding: 10, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-dark)', color: 'var(--text)', font: 'inherit' }}
+                  aria-label="Reference transcript for voice benchmark"
+                />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
+                  <button
+                    className="btn primary"
+                    disabled={listening || loading || voiceBenchmarkStatus === 'calibrating' || voiceBenchmarkStatus === 'processing'}
+                    onClick={startVoiceBenchmark}
+                  >
+                    <Mic size={15} />
+                    {voiceBenchmarkStatus === 'calibrating' ? 'Measuring ambient noise…' : voiceBenchmarkStatus === 'listening' ? 'Listening…' : 'Calibrate and start voice test'}
+                  </button>
+                  {voiceBenchmarkResult && (
+                    <button className="btn" onClick={exportVoiceBenchmark}>
+                      Export benchmark JSON
+                    </button>
+                  )}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10, lineHeight: 1.6 }}>
+                  Keep silent during the 1.5-second calibration. Speak the reference phrase only after the status changes to Listening. PlantPulse does not save or upload raw audio; the browser speech-recognition provider processes the microphone input.
+                </div>
+              </div>
+
+              {voiceBenchmarkError && (
+                <div className="context-card" style={{ borderColor: '#d97706', color: '#fbbf24', marginBottom: 14 }}>
+                  {voiceBenchmarkError}
+                </div>
+              )}
+
+              {voiceBenchmarkResult && (
+                <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+                  <div className="context-card">
+                    <div className="context-label">Transcript WER</div>
+                    <div style={{ fontSize: 24, fontWeight: 800 }}>
+                      {voiceBenchmarkResult.wordErrorRate ? `${voiceBenchmarkResult.wordErrorRate.wordErrorRatePct}%` : voiceBenchmarkResult.wordErrorRate?.wordErrorRatePct === 0 ? '0%' : '—'}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Lower is better; word-level comparison</div>
+                  </div>
+                  <div className="context-card">
+                    <div className="context-label">Ambient mic level</div>
+                    <div style={{ fontSize: 24, fontWeight: 800 }}>
+                      {voiceBenchmarkResult.ambientNoise ? `${voiceBenchmarkResult.ambientNoise.meanDbfs} dBFS` : '—'}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>1.5-second silent baseline; not dBA</div>
+                  </div>
+                  <div className="context-card">
+                    <div className="context-label">Recognition complete → response</div>
+                    <div style={{ fontSize: 24, fontWeight: 800 }}>{voiceBenchmarkResult.recognitionEndToAgentResponseMs} ms</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Agent response received by browser</div>
+                  </div>
+                  <div className="context-card">
+                    <div className="context-label">Recognition complete → first audio</div>
+                    <div style={{ fontSize: 24, fontWeight: 800 }}>
+                      {voiceBenchmarkResult.firstAudioAfterRecognitionMs === null ? '—' : `${voiceBenchmarkResult.firstAudioAfterRecognitionMs} ms`}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Browser speech playback start event</div>
+                  </div>
+                </div>
+              )}
+
+              {voiceBenchmarkResult && (
+                <div className="context-card" style={{ marginTop: 12 }}>
+                  <div className="context-label">Recognised transcript</div>
+                  <div style={{ fontSize: 14, lineHeight: 1.6 }}>{voiceBenchmarkResult.recognizedText}</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
+                    <span>Recognition session: {voiceBenchmarkResult.recognitionSessionMs} ms</span>
+                    <span>Agent request: {voiceBenchmarkResult.agentRequestMs} ms</span>
+                    <span>Backend: {voiceBenchmarkResult.backendReportedMs ?? '—'} ms</span>
+                    <span>Speech level: {voiceBenchmarkResult.speechLevel ? `${voiceBenchmarkResult.speechLevel.meanDbfs} dBFS` : '—'}</span>
+                    <span>Clip indicator: {voiceBenchmarkResult.speechLevel ? `${voiceBenchmarkResult.speechLevel.clippedFramePct}% frames` : '—'}</span>
+                  </div>
+                </div>
+              )}
+
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12, lineHeight: 1.6 }}>
+                This is a browser SpeechRecognition baseline plus the existing Gemini request/response agent. dBFS is a relative input level, not calibrated factory noise in dBA. First-audio timing uses the browser speechSynthesis event, not an acoustic loopback. It does not yet prove sub-second performance under real plant noise or represent Gemini Live streaming.
+              </div>
             </div>
 
             <div className="panel">
