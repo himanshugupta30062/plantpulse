@@ -158,7 +158,11 @@ export function retrieveSops(query, machineId = null) {
 
   const highRisk = HIGH_RISK_TERMS.some((term) => hasPhrase(normalizedQuery, term));
   const scored = SOP_DOCUMENTS.map((doc) => {
-    const matchedKeywords = doc.keywords.filter((keyword) => hasPhrase(normalizedQuery, keyword));
+    const matchedKeywords = doc.keywords.filter((keyword) => {
+      const normalizedKeyword = normalizeQuery(keyword);
+      const isMachineIdentifier = /^(machine|मशीन|m)\\s*0?\\d+$/.test(normalizedKeyword);
+      return !isMachineIdentifier && hasPhrase(normalizedQuery, keyword);
+    });
     let score = matchedKeywords.reduce((total, keyword) => {
       const normalizedKeyword = normalizeQuery(keyword);
       return total + (normalizedKeyword.includes(' ') ? 3 : 2);
