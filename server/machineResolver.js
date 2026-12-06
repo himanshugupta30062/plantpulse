@@ -6,7 +6,7 @@ const MACHINE_NUMBER_WORDS = new Map([
 
 export function extractMachineNumber(text) {
   const input = String(text || '').toLowerCase();
-  const match = input.match(/(?:machine|मशीन)\\s*(?:(?:number|no\\.?|नंबर|क्रमांक)\\s*)?([0-9०-९]+|one|two|three|four|five|ek|do|teen|chaar|char|paanch|एक|दो|तीन|चार|पांच|पाँच)|\\bm[-\\s]?([0-9०-९]+)\\b/i);
+  const match = input.match(/(?:machine|मशीन)\s*(?:(?:number|no\.?|नंबर|क्रमांक)\s*)?([0-9०-९]+|one|two|three|four|five|ek|do|teen|chaar|char|paanch|एक|दो|तीन|चार|पांच|पाँच)|\bm[-\s]?([0-9०-९]+)\b/i);
   const rawNumber = match?.[1] || match?.[2];
   if (!rawNumber) return null;
   const wordNumber = MACHINE_NUMBER_WORDS.get(rawNumber);
