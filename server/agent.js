@@ -6,6 +6,7 @@ import { toolExecutors, findDuplicateWorkOrder } from './tools.js';
 import { syncWorkOrderToCmms, persistCmmsSync } from './cmms.js';
 import { retrieveSopsVector } from './rag.js';
 import { extractMachineNumber } from './machineResolver.js';
+import { extractStructuredIntent } from './intentExtractor.js';
 
 // One-time, server-side confirmation tokens. Client payloads never define action details.
 const pendingConfirmations = new Map();
@@ -148,6 +149,7 @@ export async function executePendingAction(pendingAction) {
 async function runDeterministicAgent({ message, sessionContext = {} }) {
   const q = (message || '').toLowerCase();
   const db = readDb();
+  const extraction = extractStructuredIntent(message, sessionContext);
 
   // 1. Check if user is responding to an active Confirmation Gate (server-side lookup)
   const activeConfirmationId = sessionContext.confirmationId;
@@ -233,10 +235,26 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
     writeDb(db);
     return {
       mode: 'demo',
+      extraction,
       reply: `Got it — updated ${updatedPending.machineName} fault to: abnormal vibration only (overheating ruled out, past incident INC-2041 kept in history). Per SOP-COMP-04 §4.2, shall I create an Inspection Work Order for Mechanical Team Alpha and notify Shift B?`,
       machineId: updatedPending.machineId,
       sources: sessionContext.sources,
       pendingAction: updatedPending,
+    };
+  }
+
+  // 3b. Operator reports machine is fine now (Phase 6: "Machine 1 is fine now")
+  if (extraction.intent === 'correction' && extraction.machine_id) {
+    if (activeConfirmationId) consumePendingConfirmation(activeConfirmationId);
+    const machine = db.machines.find((m) => m.id === extraction.machine_id);
+    const name = machine ? machine.name : extraction.machine_id;
+    return {
+      mode: 'demo',
+      extraction,
+      machineId: extraction.machine_id,
+      reply: `Understood — noted that ${name} is fine now. Any pending work-order draft was cleared, and no work order was created.`,
+      sources: sessionContext.sources || [],
+      pendingAction: null,
     };
   }
 
@@ -334,6 +352,7 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
 
     return {
       mode: 'demo',
+      extraction,
       machineId: machine.id,
       reply: `Found ${machine.name} (${machine.fullName}). ${historyNote}Retrieved approved ${topSop.id} (${topSop.section}). Shall I create an Inspection Work Order for ${machine.team} and notify the next shift?`,
       sources,
@@ -346,8 +365,9 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
   // Fallback clarification (Cite or Decline / Clarify when unsure)
   return {
     mode: 'demo',
+    extraction,
     reply:
-      'Please mention the machine number (Machine 1–5) or machine name (e.g. compressor, hydraulic press) and the fault—for example, "Machine 4 mein phir se abnormal vibration aa rahi hai".',
+      'Please mention the machine number (Machine 1–5) or machine name (e.g. compressor, hydraulic press) and the fault—for example, "Machine 1 is overheating."',
     pendingAction: serverPending ? { confirmationId: activeConfirmationId, ...serverPending } : null,
   };
 }
@@ -535,7 +555,8 @@ export async function handleAgentTurn({ message, sessionContext = {} }) {
     return {
       ...fallback,
       mode: 'demo_fallback',
-      warning: `Gemini request failed (${err.status || err.statusCode || 'unknown error'}). This response used the deterministic demo assistant.`,
+      geminiError: err.message || 'Unknown Gemini error',
+      warning: `Gemini API failed (${err.status || err.statusCode || 'error'}: ${err.message || 'unknown error'}). Showing deterministic fallback.`,
     };
   }
 }

@@ -37,7 +37,7 @@ export const SOP_DOCUMENTS = [
     lockoutRequired: true,
     content:
       'For Hydraulic Press 1 pressure drops, oil leaks, or slow ram return: Depressurize accumulator completely, apply LOTO-01, inspect manifold O-rings and hydraulic fluid level. Escalate high-pressure pinhole leaks immediately.',
-    keywords: ['machine 1', 'm-01', 'hydraulic', 'हाइड्रोलिक', 'press', 'प्रेस', 'oil', 'तेल', 'tel', 'pressure', 'दबाव', 'dabav', 'leak', 'लीक', 'lik', 'leek', 'seal', 'ram'],
+    keywords: ['machine 1', 'm-01', 'hydraulic', 'हाइड्रोलिक', 'press', 'प्रेस', 'oil', 'तेल', 'tel', 'pressure', 'दबाव', 'dabav', 'leak', 'लीक', 'lik', 'leek', 'seal', 'ram', 'overheating', 'stopped', 'noise'],
   },
   {
     id: 'SOP-CONV-02',
@@ -158,6 +158,10 @@ export function retrieveSops(query, machineId = null) {
 
   const highRisk = HIGH_RISK_TERMS.some((term) => hasPhrase(normalizedQuery, term));
   const scored = SOP_DOCUMENTS.map((doc) => {
+    // When a specific machine is identified, never return a different machine's SOP
+    if (machineId && doc.machineId !== 'ALL' && doc.machineId !== machineId) {
+      return { doc, score: 0 };
+    }
     const matchedKeywords = doc.keywords.filter((keyword) => {
       const normalizedKeyword = normalizeQuery(keyword);
       const parts = normalizedKeyword.split(' ');
