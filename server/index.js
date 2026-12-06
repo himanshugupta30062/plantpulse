@@ -12,7 +12,7 @@ import {
   consumePendingConfirmation,
   getPendingConfirmation,
 } from './agent.js';
-import { getCmmsConfig, syncWorkOrderToCmms } from './cmms.js';
+import { getCmmsConfig, syncWorkOrderToCmms, persistCmmsSync } from './cmms.js';
 import { runValidationSuite } from './eval.js';
 import { createEphemeralLiveToken } from './live.js';
 
@@ -176,24 +176,22 @@ app.get('/api/cmms/config', (req, res) => {
 
 app.get('/api/cmms/work-orders', (req, res) => {
   const db = readDb();
-  res.json({ count: db.workOrders.length, workOrders: db.workOrders });
+  res.json({ count: db.workOrders.length, workOrders: db.workOrders, sandboxRecords: db.cmmsRecords || [] });
+});
+
+app.get('/api/cmms/records', (req, res) => {
+  const db = readDb();
+  res.json({ count: (db.cmmsRecords || []).length, records: db.cmmsRecords || [] });
 });
 
 app.post('/api/cmms/sync/:id', async (req, res) => {
   const db = readDb();
   const wo = db.workOrders.find((w) => w.id === req.params.id);
   if (!wo) return res.status(404).json({ error: 'Work order not found' });
-  const syncRes = await syncWorkOrderToCmms(wo);
-  appendAudit(db, {
-    type: 'cmms',
-    action: 'manual_cmms_sync',
-    detail: syncRes.synced
-      ? `External CMMS accepted ${wo.id} at ${syncRes.endpoint} (HTTP ${syncRes.statusCode}).`
-      : `CMMS sync not completed for ${wo.id}: ${syncRes.message || syncRes.error || 'No external endpoint configured'}.`,
-    txnId: wo.txnId,
-  });
+  const syncRes = await syncWorkOrderToCmms(wo, { records: db.cmmsRecords || [] });
+  persistCmmsSync(db, wo, syncRes);
   writeDb(db);
-  res.json(syncRes);
+  res.status(syncRes.synced ? 200 : 502).json(syncRes);
 });
 
 app.get('/api/eval/run', (req, res) => {
