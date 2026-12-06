@@ -34,29 +34,46 @@ jobs:
         with:
           project_id: ${{ vars.GCP_PROJECT_ID || 'plantpulse-ai-prototype-2026' }}
 
-      - name: Verify the existing Cloud Run target
+      - name: Verify Cloud Run and Artifact Registry targets
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID || 'plantpulse-ai-prototype-2026' }}
           REGION: ${{ vars.CLOUD_RUN_REGION || 'me-central1' }}
           SERVICE_NAME: ${{ vars.CLOUD_RUN_SERVICE || 'plantpulse-git' }}
+          AR_REPOSITORY: ${{ vars.ARTIFACT_REGISTRY_REPOSITORY || 'cloud-run-source-deploy' }}
         run: |
           gcloud run services describe "$SERVICE_NAME" \
             --project "$PROJECT_ID" \
             --region "$REGION" \
             --format='value(metadata.name)'
+          gcloud artifacts repositories describe "$AR_REPOSITORY" \
+            --project "$PROJECT_ID" \
+            --location "$REGION" \
+            --format='value(name)'
 
-      - name: Build and deploy to the existing Cloud Run service
+      - name: Build and push container image
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID || 'plantpulse-ai-prototype-2026' }}
+          REGION: ${{ vars.CLOUD_RUN_REGION || 'me-central1' }}
+          AR_REPOSITORY: ${{ vars.ARTIFACT_REGISTRY_REPOSITORY || 'cloud-run-source-deploy' }}
+        run: |
+          IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPOSITORY/plantpulse:$GITHUB_SHA"
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build --pull --tag "$IMAGE" .
+          docker push "$IMAGE"
+          echo "PLANTPULSE_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy container to the existing Cloud Run service
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID || 'plantpulse-ai-prototype-2026' }}
           REGION: ${{ vars.CLOUD_RUN_REGION || 'me-central1' }}
           SERVICE_NAME: ${{ vars.CLOUD_RUN_SERVICE || 'plantpulse-git' }}
         run: |
           gcloud run deploy "$SERVICE_NAME" \
-            --source . \
+            --image "$PLANTPULSE_IMAGE" \
             --project "$PROJECT_ID" \
             --region "$REGION" \
             --platform managed \
             --allow-unauthenticated \
-            --update-env-vars NODE_ENV=production,GEMINI_LIVE_MODEL=gemini-3.5-transcribe-live \
-            --update-secrets GEMINI_API_KEY=gemini-api-key:latest \
+            --update-env-vars NODE_ENV=production,GEMINI_LIVE_MODEL=gemini-3.5-transcribe-live,CMMS_PROVIDER=maintainx \
+            --update-secrets GEMINI_API_KEY=gemini-api-key:latest,CMMS_API_KEY=MAINTAINX_API_KEY:latest \
             --quiet
