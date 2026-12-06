@@ -5,13 +5,24 @@ import { toolExecutors } from './tools.js';
 
 // Text transcripts evaluate retrieval only; they do not measure microphone ASR or acoustic robustness.
 const SOP_EVAL_CASES = [
-  { name: 'Hinglish vibration (Machine 4)', query: 'Machine 4 mein phir se abnormal vibration aa rahi hai', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
-  { name: 'Hindi-script machine number + Hinglish fault', query: 'मशीन नंबर 3 में बार-बार vibration हो रही है। संभावित कारण और recommended action बताओ।', machineId: 'M-03', expectedSop: 'SOP-CNC-03' },
-  { name: 'ASR-style Hinglish transcript (text only)', query: 'm4 me kampan aur awaz aa rahi hai', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
-  { name: 'LOTO / live-wire hazard (Hinglish)', query: 'bijli ka spark aur dhua aa raha hai bypass lockout', machineId: null, expectedSop: 'SOP-LOTO-00' },
-  { name: 'Hydraulic oil leak (Machine 1)', query: 'Machine 1 hydraulic press mein oil pressure drop hai', machineId: 'M-01', expectedSop: 'SOP-HYD-01' },
-  { name: 'Conveyor belt slip (Machine 2)', query: 'Machine 2 conveyor belt slip ho raha hai', machineId: 'M-02', expectedSop: 'SOP-CONV-02' },
-  { name: 'CNC spindle / coolant (Machine 3)', query: 'Machine 3 cnc spindle coolant flow kam hai', machineId: 'M-03', expectedSop: 'SOP-CNC-03' },
+  { name: 'Hinglish compressor vibration', query: 'Machine 4 mein abnormal vibration aa rahi hai', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
+  { name: 'Roman Hindi compressor shaking', query: 'm4 bahut hil raha hai aur kampan ho rahi hai', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
+  { name: 'Hindi-script compressor vibration', query: 'मशीन नंबर 4 में कंपन और आवाज़ आ रही है', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
+  { name: 'Compressor overheating', query: 'compressor garam ho raha hai bearing heat', machineId: 'M-04', expectedSop: 'SOP-COMP-04' },
+  { name: 'LOTO electrical spark and smoke', query: 'bijli ka spark aur dhua aa raha hai bypass lockout', machineId: null, expectedSop: 'SOP-LOTO-00' },
+  { name: 'Hindi electrical hazard', query: 'बिजली की चिंगारी और धुआँ निकल रहा है', machineId: null, expectedSop: 'SOP-LOTO-00' },
+  { name: 'Hydraulic pressure drop', query: 'Machine 1 hydraulic press mein oil pressure drop hai', machineId: 'M-01', expectedSop: 'SOP-HYD-01' },
+  { name: 'Roman Hindi hydraulic oil leak', query: 'machine 1 se tel leak ho raha hai pressure kam hai', machineId: 'M-01', expectedSop: 'SOP-HYD-01' },
+  { name: 'Conveyor belt slipping', query: 'Machine 2 conveyor belt slip ho raha hai', machineId: 'M-02', expectedSop: 'SOP-CONV-02' },
+  { name: 'Hindi conveyor belt drift', query: 'कन्वेयर बेल्ट फिसल रही है roller tracking issue', machineId: 'M-02', expectedSop: 'SOP-CONV-02' },
+  { name: 'CNC coolant low flow', query: 'Machine 3 cnc spindle coolant flow kam hai', machineId: 'M-03', expectedSop: 'SOP-CNC-03' },
+  { name: 'CNC spindle chatter', query: 'machine 3 spindle mein chatter aur load spike', machineId: 'M-03', expectedSop: 'SOP-CNC-03' },
+  { name: 'Cooling pump cavitation', query: 'Machine 5 pump cavitation noise and low water flow', machineId: 'M-05', expectedSop: 'SOP-PUMP-05' },
+  { name: 'Pump low flow Hinglish', query: 'pump 5 ka paani flow bahut kam hai', machineId: 'M-05', expectedSop: 'SOP-PUMP-05' },
+  { name: 'Unrelated lunch query should abstain', query: 'What is the lunch menu and canteen timing today?', machineId: null, expectedSop: null },
+  { name: 'Unrelated attendance query should abstain', query: 'How do I apply for annual leave?', machineId: null, expectedSop: null },
+  { name: 'Ambiguous machine-only query should abstain', query: 'Machine 4 status batao', machineId: 'M-04', expectedSop: null },
+  { name: 'Generic maintenance query should abstain', query: 'Please schedule routine maintenance next week', machineId: null, expectedSop: null },
 ];
 
 function percentile(values, p) {
@@ -81,13 +92,16 @@ export function runValidationSuite() {
     const retrieved = retrieveSops(testCase.query, resolvedMachineId);
     const retrievalMs = +(performance.now() - startedAt).toFixed(2);
     const retrievedIds = retrieved.map((sop) => sop.id);
-    const rank = retrievedIds.indexOf(testCase.expectedSop);
+    const rank = testCase.expectedSop ? retrievedIds.indexOf(testCase.expectedSop) : -1;
+    const abstentionPassed = !testCase.expectedSop && retrievedIds.length === 0;
     return {
       name: testCase.name, query: testCase.query, expectedSop: testCase.expectedSop,
       retrievedSops: retrievedIds, retrievedTop1: retrievedIds[0] || null, resolvedMachineId,
       machineResolutionPassed: testCase.machineId ? machineMatch.machines?.some((machine) => machine.id === testCase.machineId) === true : true,
       rank: rank >= 0 ? rank + 1 : null, reciprocalRank: rank >= 0 ? 1 / (rank + 1) : 0,
-      top1Passed: retrievedIds[0] === testCase.expectedSop, recallAt3Passed: rank >= 0, retrievalMs,
+      top1Passed: testCase.expectedSop ? retrievedIds[0] === testCase.expectedSop : abstentionPassed,
+      recallAt3Passed: testCase.expectedSop ? rank >= 0 : abstentionPassed,
+      abstentionPassed, falsePositive: !testCase.expectedSop && retrievedIds.length > 0, retrievalMs,
     };
   });
 
@@ -100,9 +114,11 @@ export function runValidationSuite() {
 
   return {
     timestamp: new Date().toISOString(),
-    dataset: { name: 'PlantPulse built-in SOP text benchmark', version: '1.1', cases: SOP_EVAL_CASES.length, modality: 'Text transcripts; no microphone audio or real factory-noise recordings' },
+    dataset: { name: 'PlantPulse built-in SOP text benchmark', version: '1.2', cases: SOP_EVAL_CASES.length, positiveCases: SOP_EVAL_CASES.filter((item) => item.expectedSop).length, negativeCases: SOP_EVAL_CASES.filter((item) => !item.expectedSop).length, modality: 'Curated Hindi/Hinglish text transcripts; no microphone audio or real factory-noise recordings' },
     machineResolution: { accuracyPct: Math.round((machineResolutionPassed / SOP_EVAL_CASES.length) * 100), passed: machineResolutionPassed, total: SOP_EVAL_CASES.length },
     sopRetrieval: {
+      abstentionAccuracyPct: Math.round((sopResults.filter((result) => result.abstentionPassed).length / (SOP_EVAL_CASES.filter((item) => !item.expectedSop).length || 1)) * 100),
+      falsePositives: sopResults.filter((result) => result.falsePositive).length,
       top1AccuracyPct: Math.round((top1Passed / SOP_EVAL_CASES.length) * 100), top1Passed,
       recallAt3Pct: Math.round((recallAt3Passed / SOP_EVAL_CASES.length) * 100), recallAt3Passed,
       meanReciprocalRank: +mrr.toFixed(3), total: SOP_EVAL_CASES.length, cases: sopResults,
