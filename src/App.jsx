@@ -1525,20 +1525,20 @@ export default function App() {
                 <div>
                   <h2>AI Activity Log</h2>
                   <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
-                    A plain-language history of the important actions PlantPulse recorded: what it checked, what it warned about and what it changed. This is an activity log, not a transcript of every chat message.
+                    See the important steps PlantPulse recorded while handling machine reports and maintenance work.
                   </p>
                 </div>
                 <span className="pill">{plantState?.auditLog?.length || 0} recorded events</span>
               </div>
-              <div className="context-card" style={{ marginBottom: 12 }}>
-                <strong>How to read this page</strong>
+              <details className="context-card" style={{ marginBottom: 12 }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>What do these labels mean?</summary>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 10 }}>
-                  <div><span className="badge in_progress">AI check</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>PlantPulse looked up information or processed a request.</p></div>
-                  <div><span className="badge critical">Safety alert</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>A safety concern was detected and escalated.</p></div>
-                  <div><span className="badge operational">Record updated</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>A work order, handover or other record was changed.</p></div>
-                  <div><span className="badge warning">Protection</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>PlantPulse asked for clarification or stopped an unapproved action.</p></div>
+                  <div><span className="badge in_progress">AI check</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>PlantPulse checked information.</p></div>
+                  <div><span className="badge critical">Safety alert</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>A possible safety concern was raised.</p></div>
+                  <div><span className="badge operational">Record updated</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>A maintenance record changed.</p></div>
+                  <div><span className="badge warning">Protection</span><p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>An action was paused or clarification requested.</p></div>
                 </div>
-              </div>
+              </details>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {plantState?.auditLog?.map((act) => {
                   const kind = act.type === 'safety' ? 'Safety alert' : act.type === 'write' ? 'Record updated' : act.type === 'guardrail' ? 'Protection check' : act.type === 'system' ? 'System event' : 'AI activity';
@@ -1554,9 +1554,10 @@ export default function App() {
                           </div>
                           <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>{act.detail}</p>
                           {act.sources?.length > 0 && (
-                            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 7 }}>
-                              Reference material: {act.sources.join(', ')}
-                            </div>
+                            <details style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 7 }}>
+                              <summary style={{ cursor: 'pointer' }}>View reference material</summary>
+                              <div style={{ marginTop: 4 }}>{act.sources.join(', ')}</div>
+                            </details>
                           )}
                         </div>
                         <div style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-muted)', minWidth: 120 }}>
@@ -1662,8 +1663,8 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="context-card" style={{ marginBottom: 14 }}>
-                    <div className="context-label">How to read these results</div>
+                  <details className="context-card" style={{ marginBottom: 14 }}>
+                    <summary style={{ cursor: 'pointer', fontWeight: 600 }}>How to read these results</summary>
                     <div style={{ fontSize: 13, lineHeight: 1.65, color: 'var(--text-secondary)' }}>
                       <p style={{ margin: '6px 0' }}><strong>Procedure finding:</strong> Higher percentages mean PlantPulse found the expected maintenance procedure in more test questions. “Ranked first” is the strongest result; “in top 3” means it was available among the first three suggestions.</p>
                       <p style={{ margin: '6px 0' }}><strong>Safety checks:</strong> Higher is better. This shows performance on the built-in safety examples, not a guarantee that every real-world hazard will be detected.</p>
@@ -1671,7 +1672,7 @@ export default function App() {
                       <p style={{ margin: '6px 0' }}><strong>Shift handovers:</strong> Higher completeness, record integrity and open-issue coverage mean fewer missing details and more active issues carried into shift updates. Acknowledgement confirms receipt, not that the work is finished.</p>
                       <p style={{ margin: '6px 0' }}><strong>Important:</strong> Compare results across repeated runs and the same test set. These prototype checks do not yet establish production accuracy or factory-floor performance.</p>
                     </div>
-                  </div>
+                  </details>
 
                   <div className="context-card" style={{ marginBottom: 14 }}>
                     <div className="context-label">What these results do — and do not — tell you</div>
@@ -1977,7 +1978,7 @@ export default function App() {
                 <div>
                   <h2>Maintenance system connection (CMMS)</h2>
                   <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
-                    A CMMS is the maintenance software a plant uses to manage equipment repairs and work orders. This section shows whether PlantPulse is set up to send work orders to that system.
+                    Check whether a work order was sent to the plant's maintenance software (such as MaintainX).
                   </p>
                 </div>
                 <span className={`pill ${cmmsConfig.verification === 'verified' ? 'live' : 'warn'}`}>
@@ -2004,8 +2005,8 @@ export default function App() {
                     <strong style={{ fontSize: 14 }}>{cmmsConfig.provider === 'maintainx' ? 'MaintainX' : cmmsConfig.mode === 'sandbox' ? 'PlantPulse demo sandbox' : cmmsConfig.mode === 'external_webhook' ? 'External CMMS / webhook' : 'Not configured'}</strong>
                   </div>
                   <div>
-                    <div className="context-label">Connection address</div>
-                    <span style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{cmmsConfig.url || 'No external address configured'}</span>
+                    <div className="context-label">Setup</div>
+                    <strong style={{ fontSize: 14 }}>{cmmsConfig.mode === 'sandbox' ? 'Demo environment' : cmmsConfig.mode === 'maintainx_rest' ? 'MaintainX selected' : cmmsConfig.mode === 'maintainx_not_configured' ? 'MaintainX needs setup' : cmmsConfig.mode === 'external_webhook' ? 'External system selected' : 'Not configured'}</strong>
                   </div>
                   <div>
                     <div className="context-label">Verification</div>
