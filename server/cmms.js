@@ -96,7 +96,7 @@ export function createSandboxCmmsResult(workOrder, records = []) {
   };
 }
 
-export async function syncWorkOrderToCmms(workOrder, { records = [] } = {}) {
+export async function syncWorkOrderToCmms(workOrder, { records = [], endpoint = runtimeCmmsConfig.url, apiKey = runtimeCmmsConfig.apiKey, fetchImpl = fetch } = {}) {
   const payload = buildCmmsPayload(workOrder);
   if (workOrder.cmmsSync?.synced) {
     return {
@@ -112,7 +112,7 @@ export async function syncWorkOrderToCmms(workOrder, { records = [] } = {}) {
     };
   }
 
-  if (!runtimeCmmsConfig.url) {
+  if (!endpoint) {
     if (runtimeCmmsConfig.mode === 'disabled') {
       return {
         synced: false,
@@ -133,8 +133,8 @@ export async function syncWorkOrderToCmms(workOrder, { records = [] } = {}) {
       'Idempotency-Key': payload.idempotencyKey,
       'X-PlantPulse-Work-Order-ID': workOrder.id,
     };
-    if (runtimeCmmsConfig.apiKey) headers.Authorization = `Bearer ${runtimeCmmsConfig.apiKey}`;
-    const response = await fetch(runtimeCmmsConfig.url, {
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const response = await fetchImpl(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
@@ -152,7 +152,7 @@ export async function syncWorkOrderToCmms(workOrder, { records = [] } = {}) {
       duplicate: false,
       mode: 'external_webhook',
       statusCode: response.status,
-      endpoint: `${new URL(runtimeCmmsConfig.url).origin}${new URL(runtimeCmmsConfig.url).pathname}`,
+      endpoint: `${new URL(endpoint).origin}${new URL(endpoint).pathname}`,
       externalId,
       idempotencyKey: payload.idempotencyKey,
       message: response.ok ? 'External CMMS accepted the work-order request.' : 'External CMMS rejected the work-order request.',
@@ -165,7 +165,7 @@ export async function syncWorkOrderToCmms(workOrder, { records = [] } = {}) {
       statusCode: 0,
       idempotencyKey: payload.idempotencyKey,
       error: error.name === 'TimeoutError' ? 'CMMS request timed out after 10 seconds.' : error.message,
-      endpoint: 'Configured external endpoint',
+      endpoint: (() => { try { const url = new URL(endpoint); return `${url.origin}${url.pathname}`; } catch { return 'Configured external endpoint'; } })(),
       payload,
     };
   }
