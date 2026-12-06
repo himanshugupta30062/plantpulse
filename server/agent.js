@@ -1,6 +1,37 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import { randomUUID } from 'node:crypto';
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
 import { toolExecutors } from './tools.js';
+
+const pendingConfirmations = new Map();
+
+function issueConfirmation(result) {
+  if (!result?.pendingAction) return result;
+  const confirmationId = randomUUID();
+  pendingConfirmations.set(confirmationId, {
+    action: structuredClone(result.pendingAction),
+    createdAt: Date.now(),
+  });
+  result.pendingAction = { ...result.pendingAction, confirmationId };
+  return result;
+}
+
+function trustedSessionContext(sessionContext = {}) {
+  const confirmationId = sessionContext.pendingAction?.confirmationId;
+  const stored = confirmationId ? pendingConfirmations.get(confirmationId) : null;
+  return {
+    ...sessionContext,
+    pendingAction: stored ? structuredClone(stored.action) : null,
+  };
+}
+
+export function consumePendingConfirmation(confirmationId) {
+  if (!confirmationId || typeof confirmationId !== 'string') return null;
+  const stored = pendingConfirmations.get(confirmationId);
+  if (!stored) return null;
+  pendingConfirmations.delete(confirmationId);
+  return stored.action;
+}
 
 const SAFETY_KEYWORDS = [
   'bypass',
@@ -40,12 +71,7 @@ export function executePendingAction(pendingAction) {
   if (!pendingAction) return null;
 
   const { machineId, machineName, symptom, sopRef, priority } = pendingAction;
-  const incRes = toolExecutors.create_incident({
-    machineId,
-    symptom,
-    severity: priority || 'high',
-  });
-
+  // Check/create the work order first so a duplicate cannot leave an orphan incident.
   const woRes = toolExecutors.create_work_order({
     machineId,
     title: `Inspect ${machineName}: ${symptom}`,
@@ -56,11 +82,16 @@ export function executePendingAction(pendingAction) {
   if (woRes.duplicateDetected) {
     return {
       duplicateDetected: true,
-      reply: `Wait — an open work order (${woRes.existingWorkOrder.id}) already exists for ${machineName} ("${woRes.existingWorkOrder.title}"). Should I update the shift handover instead instead of creating a duplicate?`,
-      txnId: incRes.txnId,
-      incident: incRes.incident,
+      reply: `An open work order (${woRes.existingWorkOrder.id}) already exists for ${machineName} ("${woRes.existingWorkOrder.title}"). No duplicate incident or work order was created.`,
+      workOrder: woRes.existingWorkOrder,
     };
   }
+
+  const incRes = toolExecutors.create_incident({
+    machineId,
+    symptom,
+    severity: priority || 'high',
+  });
 
   const hoRes = toolExecutors.notify_next_shift({
     machineId,
@@ -279,20 +310,22 @@ function runDeterministicAgent({ message, sessionContext = {} }) {
 }
 
 // Live Gemini 2.5 Flash Agent with Function Calling when GEMINI_API_KEY is configured
-export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOverride = null }) {
-  const apiKey = apiKeyOverride || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+export async function handleAgentTurn({ message, sessionContext = {} }) {
+  // Never trust action details echoed by the browser; resolve only server-issued, one-time tokens.
+  sessionContext = trustedSessionContext(sessionContext);
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
   // Always enforce hard safety guardrail & confirmation gate first
   if (detectSafetyHazard(message) || sessionContext.pendingAction) {
     // Let deterministic handler handle safety stop, barge-in correction, or yes/no confirmation reliably
     const quick = runDeterministicAgent({ message, sessionContext });
     if (quick.safetyAlert || quick.executedAction || (sessionContext.pendingAction && quick.pendingAction !== sessionContext.pendingAction)) {
-      return quick;
+      return issueConfirmation(quick);
     }
   }
 
   if (!apiKey) {
-    return runDeterministicAgent({ message, sessionContext });
+    return issueConfirmation(runDeterministicAgent({ message, sessionContext }));
   }
 
   try {
@@ -403,13 +436,13 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
             }
           : null;
 
-      return {
+      return issueConfirmation({
         mode: 'gemini-2.5-flash',
         reply: followUp.text || 'Retrieved machine records and SOPs. Shall I proceed with a work order?',
         machineId: resolvedMachineId,
         sources: gatheredSources,
         pendingAction,
-      };
+      });
     }
 
     return {
@@ -421,6 +454,6 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
     };
   } catch (err) {
     console.error('Gemini API error, falling back to demo mode:', err.message);
-    return runDeterministicAgent({ message, sessionContext });
+    return issueConfirmation(runDeterministicAgent({ message, sessionContext }));
   }
 }
