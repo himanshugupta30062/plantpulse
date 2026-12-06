@@ -91,6 +91,11 @@ export default function App() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  useEffect(() => () => {
+    if (recognitionRef.current) recognitionRef.current.abort();
+    stopVoiceMeter();
+  }, []);
+
   function speakText(text, hooks = {}) {
     if (!voiceOutput || !('speechSynthesis' in window)) {
       hooks.onUnavailable?.();
@@ -253,6 +258,7 @@ export default function App() {
       const analyser = audioContext.createAnalyser();
       analyser.fftSize = 1024;
       source.connect(analyser);
+      voiceMeterRef.current = { stream, audioContext, analyser, speechSamples: [], intervalId: null };
 
       const calibrationFrames = [];
       const calibrationEndsAt = performance.now() + 1500;
@@ -264,7 +270,6 @@ export default function App() {
       const ambientNoise = summarizeAudioLevels(calibrationFrames);
       if (!ambientNoise) throw new Error('Could not measure microphone input. Check the selected microphone.');
 
-      voiceMeterRef.current = { stream, audioContext, analyser, speechSamples: [], intervalId: null };
       startSpeechRecognition({ expectedText: voiceBenchmarkExpected, ambientNoise });
     } catch (error) {
       stopVoiceMeter();
