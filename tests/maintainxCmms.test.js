@@ -72,3 +72,26 @@ test('MaintainX adapter does not mark unsuccessful responses as synced', async (
   assert.equal(result.statusCode, 403);
   assert.equal(result.mode, 'maintainx_rest');
 });
+
+
+test('MaintainX adapter fails closed on external-ID endpoint rejection without issuing a non-idempotent POST', async () => {
+  const calls = [];
+  const result = await syncWorkOrderToCmms(workOrder, {
+    provider: 'maintainx',
+    apiKey: 'test-token',
+    fetchImpl: async (url, options) => {
+      calls.push({ url, method: options.method });
+      return new Response(JSON.stringify({ message: 'External-ID upsert is unavailable' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'PATCH');
+  assert.ok(calls[0].url.endsWith('/workorders/external/WO-MX-104'));
+  assert.equal(result.synced, false);
+  assert.equal(result.statusCode, 404);
+  assert.match(result.error, /External-ID upsert is unavailable/);
+});
