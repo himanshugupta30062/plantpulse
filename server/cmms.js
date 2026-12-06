@@ -98,7 +98,7 @@ export function createSandboxCmmsResult(workOrder, records = []) {
 
 export async function syncWorkOrderToCmms(workOrder, { records = [] } = {}) {
   const payload = buildCmmsPayload(workOrder);
-  if (workOrder.cmmsSync?.synced && workOrder.cmmsSync.externalId) {
+  if (workOrder.cmmsSync?.synced) {
     return {
       synced: true,
       duplicate: true,
