@@ -125,6 +125,7 @@ export function getInitialState() {
       { team: 'Precision Controls', lead: 'Rajesh Nair', shift: 'Shift A', specialty: 'CNC Spindles, PLC Sensors' },
       { team: 'Utilities Crew', lead: 'Deepak Yadav', shift: '24/7 Rotation', specialty: 'Pumps, Cooling Towers' },
     ],
+    cmmsRecords: [],
     auditLog: [
       {
         id: 'ACT-001',
@@ -148,7 +149,9 @@ export function readDb() {
     return initial;
   }
   try {
-    return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    const data = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    if (!Array.isArray(data.cmmsRecords)) data.cmmsRecords = [];
+    return data;
   } catch {
     const initial = getInitialState();
     fs.writeFileSync(DB_PATH, JSON.stringify(initial, null, 2), 'utf8');

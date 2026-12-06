@@ -1,13 +1,16 @@
-// Server-side CMMS REST/webhook connector. Configure credentials through server environment variables.
+import { appendAudit } from './db.js';
+
 const runtimeCmmsConfig = {
   url: process.env.CMMS_API_URL || '',
   apiKey: process.env.CMMS_API_KEY || '',
+  mode: process.env.CMMS_MODE || 'sandbox',
 };
 
 export function getCmmsConfig() {
-  const configured = Boolean(runtimeCmmsConfig.url);
-  let displayUrl = '/api/cmms/work-orders';
-  if (configured) {
+  const external = Boolean(runtimeCmmsConfig.url);
+  const sandbox = !external && runtimeCmmsConfig.mode !== 'disabled';
+  let displayUrl = sandbox ? '/api/cmms/sync/:workOrderId' : '/api/cmms/work-orders';
+  if (external) {
     try {
       const parsed = new URL(runtimeCmmsConfig.url);
       displayUrl = `${parsed.origin}${parsed.pathname}`;
@@ -16,16 +19,22 @@ export function getCmmsConfig() {
     }
   }
   return {
-    configured,
-    mode: configured ? 'external_webhook' : 'local_mirror',
+    configured: external || sandbox,
+    mode: external ? 'external_webhook' : sandbox ? 'sandbox' : 'disabled',
     url: displayUrl,
-    verification: configured ? 'not_verified' : 'local_only',
+    verification: external ? 'not_verified' : sandbox ? 'local_sandbox' : 'disabled',
+    description: external
+      ? 'External endpoint configured; acceptance is verified per work-order response.'
+      : sandbox
+        ? 'Built-in local CMMS sandbox is active. It creates persistent demo records, not factory-system records.'
+        : 'CMMS sync is disabled.',
   };
 }
 
-export async function syncWorkOrderToCmms(workOrder) {
-  const payload = {
+export function buildCmmsPayload(workOrder) {
+  return {
     externalId: workOrder.id,
+    idempotencyKey: workOrder.txnId || workOrder.id,
     assetCode: workOrder.machineId,
     assetName: workOrder.machineName,
     summary: workOrder.title,
@@ -36,34 +45,116 @@ export async function syncWorkOrderToCmms(workOrder) {
     transactionId: workOrder.txnId,
     createdAt: workOrder.createdAt,
   };
+}
 
-  if (!runtimeCmmsConfig.url) {
+export function createSandboxCmmsResult(workOrder, records = []) {
+  const payload = buildCmmsPayload(workOrder);
+  const existing = records.find((record) =>
+    record.sourceWorkOrderId === workOrder.id || record.idempotencyKey === payload.idempotencyKey
+  );
+  if (existing) {
     return {
-      synced: false,
-      mode: 'local_cmms_mirror',
-      statusCode: null,
-      endpoint: '/api/cmms/work-orders',
-      message: 'No external CMMS configured. Work order remains in the local demo store.',
+      synced: true,
+      duplicate: true,
+      mode: 'sandbox',
+      statusCode: 200,
+      endpoint: '/api/cmms/sandbox',
+      externalId: existing.externalId,
+      idempotencyKey: payload.idempotencyKey,
+      message: 'Already present in the CMMS sandbox; no duplicate record was created.',
+      sandboxRecord: existing,
       payload,
     };
   }
 
-  try {
-    const headers = { 'Content-Type': 'application/json' };
-    if (runtimeCmmsConfig.apiKey) {
-      headers.Authorization = `Bearer ${runtimeCmmsConfig.apiKey}`;
+  const sandboxRecord = {
+    externalId: `SBX-${String(workOrder.id).replace(/[^a-zA-Z0-9-]/g, '')}`,
+    sourceWorkOrderId: workOrder.id,
+    idempotencyKey: payload.idempotencyKey,
+    assetCode: payload.assetCode,
+    assetName: payload.assetName,
+    summary: payload.summary,
+    priority: payload.priority,
+    assignedTeam: payload.assignedTeam,
+    sopReference: payload.sopReference,
+    status: 'accepted',
+    sourceStatus: payload.status,
+    transactionId: payload.transactionId,
+    createdAt: new Date().toISOString(),
+  };
+  return {
+    synced: true,
+    duplicate: false,
+    mode: 'sandbox',
+    statusCode: 201,
+    endpoint: '/api/cmms/sandbox',
+    externalId: sandboxRecord.externalId,
+    idempotencyKey: payload.idempotencyKey,
+    message: 'Work order accepted by the built-in CMMS sandbox.',
+    sandboxRecord,
+    payload,
+  };
+}
+
+export async function syncWorkOrderToCmms(workOrder, { records = [] } = {}) {
+  const payload = buildCmmsPayload(workOrder);
+  if (workOrder.cmmsSync?.synced) {
+    return {
+      synced: true,
+      duplicate: true,
+      mode: workOrder.cmmsSync.mode,
+      statusCode: 200,
+      endpoint: workOrder.cmmsSync.endpoint,
+      externalId: workOrder.cmmsSync.externalId,
+      idempotencyKey: payload.idempotencyKey,
+      message: 'This work order already has a confirmed CMMS record; no new request was sent.',
+      payload,
+    };
+  }
+
+  if (!runtimeCmmsConfig.url) {
+    if (runtimeCmmsConfig.mode === 'disabled') {
+      return {
+        synced: false,
+        mode: 'disabled',
+        statusCode: null,
+        endpoint: null,
+        idempotencyKey: payload.idempotencyKey,
+        message: 'CMMS sync is disabled. No external request was sent.',
+        payload,
+      };
     }
+    return createSandboxCmmsResult(workOrder, records);
+  }
+
+  try {
+    const headers = {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': payload.idempotencyKey,
+      'X-PlantPulse-Work-Order-ID': workOrder.id,
+    };
+    if (runtimeCmmsConfig.apiKey) headers.Authorization = `Bearer ${runtimeCmmsConfig.apiKey}`;
     const response = await fetch(runtimeCmmsConfig.url, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10000),
     });
+    let responseBody = {};
+    try {
+      responseBody = await response.json();
+    } catch {
+      responseBody = {};
+    }
+    const externalId = responseBody.externalId || responseBody.id || response.headers.get('x-resource-id') || null;
     return {
       synced: response.ok,
+      duplicate: false,
       mode: 'external_webhook',
       statusCode: response.status,
-      endpoint: runtimeCmmsConfig.url,
+      endpoint: `${new URL(runtimeCmmsConfig.url).origin}${new URL(runtimeCmmsConfig.url).pathname}`,
+      externalId,
+      idempotencyKey: payload.idempotencyKey,
       message: response.ok ? 'External CMMS accepted the work-order request.' : 'External CMMS rejected the work-order request.',
       payload,
     };
@@ -72,9 +163,47 @@ export async function syncWorkOrderToCmms(workOrder) {
       synced: false,
       mode: 'external_webhook',
       statusCode: 0,
+      idempotencyKey: payload.idempotencyKey,
       error: error.name === 'TimeoutError' ? 'CMMS request timed out after 10 seconds.' : error.message,
-      endpoint: runtimeCmmsConfig.url,
+      endpoint: 'Configured external endpoint',
       payload,
     };
   }
+}
+
+export function persistCmmsSync(db, workOrder, syncResult) {
+  const attemptedAt = new Date().toISOString();
+  workOrder.cmmsSync = {
+    synced: Boolean(syncResult.synced),
+    mode: syncResult.mode,
+    externalId: syncResult.externalId || null,
+    idempotencyKey: syncResult.idempotencyKey || workOrder.txnId || workOrder.id,
+    statusCode: syncResult.statusCode ?? null,
+    endpoint: syncResult.endpoint || null,
+    message: syncResult.message || syncResult.error || 'Sync not confirmed.',
+    attemptedAt,
+  };
+
+  if (syncResult.sandboxRecord) {
+    if (!Array.isArray(db.cmmsRecords)) db.cmmsRecords = [];
+    const index = db.cmmsRecords.findIndex((record) =>
+      record.sourceWorkOrderId === syncResult.sandboxRecord.sourceWorkOrderId ||
+      record.idempotencyKey === syncResult.sandboxRecord.idempotencyKey
+    );
+    if (index >= 0) db.cmmsRecords[index] = syncResult.sandboxRecord;
+    else db.cmmsRecords.unshift(syncResult.sandboxRecord);
+  }
+
+  appendAudit(db, {
+    type: 'cmms',
+    action: syncResult.synced
+      ? syncResult.duplicate ? 'cmms_idempotent_replay' : 'cmms_work_order_accepted'
+      : 'cmms_sync_failed',
+    detail: syncResult.synced
+      ? `${workOrder.id} ${syncResult.duplicate ? 'already mapped to' : 'accepted as'} ${syncResult.externalId || 'an external record'} in ${syncResult.mode} mode.`
+      : `CMMS sync not confirmed for ${workOrder.id}: ${syncResult.message || syncResult.error || 'unknown error'}.`,
+    sources: [workOrder.id, ...(syncResult.externalId ? [syncResult.externalId] : [])],
+    txnId: workOrder.txnId,
+  });
+  return workOrder.cmmsSync;
 }

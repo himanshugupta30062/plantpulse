@@ -672,7 +672,7 @@ export default function App() {
     try {
       const res = await fetch(`/api/cmms/sync/${workOrderId}`, { method: 'POST' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'CMMS sync failed.');
+      if (!res.ok) throw new Error(data.message || data.error || 'CMMS sync failed.');
       setCmmsSyncResults((previous) => ({ ...previous, [workOrderId]: data }));
       await refreshState();
     } catch (error) {
@@ -1469,8 +1469,8 @@ export default function App() {
                     Server-side REST/webhook connector. Credentials are never entered into the browser.
                   </div>
                 </div>
-                <span className={`pill ${cmmsConfig.mode === 'external_webhook' ? 'warn' : 'warn'}`}>
-                  {cmmsConfig.mode === 'external_webhook' ? 'Webhook configured · unverified' : 'Local demo mirror only'}
+                <span className={`pill ${cmmsConfig.mode === 'sandbox' ? 'live' : 'warn'}`}>
+                  {cmmsConfig.mode === 'external_webhook' ? 'External webhook · verify per sync' : cmmsConfig.mode === 'sandbox' ? 'Built-in CMMS sandbox' : 'CMMS sync disabled'}
                 </span>
               </div>
 
@@ -1478,9 +1478,9 @@ export default function App() {
                 <div className="context-label">Configured target</div>
                 <div style={{ fontSize: 13, wordBreak: 'break-all' }}>{cmmsConfig.url || '/api/cmms/work-orders'}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
-                  {cmmsConfig.mode === 'external_webhook'
+                  {cmmsConfig.description || (cmmsConfig.mode === 'external_webhook'
                     ? 'A configured URL is not proof of a successful connection. Sync a work order below to verify that the endpoint accepts the payload.'
-                    : 'No external CMMS is configured. Work orders remain in the local demo store and are not sent to a factory system.'}
+                    : 'The built-in sandbox stores simulated CMMS records locally; it is not connected to a factory system.')}
                 </div>
               </div>
 
@@ -1495,7 +1495,12 @@ export default function App() {
                         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>{workOrder.title}</div>
                         {result && (
                           <div style={{ fontSize: 12, color: result.synced ? '#86efac' : '#fbbf24', marginTop: 5 }}>
-                            {result.synced ? `Accepted · HTTP ${result.statusCode}` : result.message || result.error || 'Not accepted by external CMMS'}
+                            {result.synced ? `Accepted · ${result.externalId || 'external ID unavailable'} · HTTP ${result.statusCode}` : result.message || result.error || 'CMMS sync not confirmed'}
+                          </div>
+                        )}
+                        {workOrder.cmmsSync?.synced && !result && (
+                          <div style={{ fontSize: 12, color: '#86efac', marginTop: 5 }}>
+                            Synced · {workOrder.cmmsSync.externalId || 'External ID unavailable'} · {workOrder.cmmsSync.mode}
                           </div>
                         )}
                       </div>
@@ -1509,8 +1514,30 @@ export default function App() {
                   <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>Create a work order in PlantPulse Live before testing CMMS sync.</div>
                 )}
               </div>
+              {plantState?.cmmsRecords?.length > 0 && (
+                <div style={{ marginTop: 16 }}>
+                  <strong>Sandbox CMMS records</strong>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                    {plantState.cmmsRecords.map((record) => (
+                      <div key={record.externalId} className="context-card" style={{ marginBottom: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                          <strong>{record.externalId}</strong>
+                          <span className="pill live">Accepted</span>
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                          Source {record.sourceWorkOrderId} · {record.assetCode} · {record.assignedTeam}
+                        </div>
+                        <div style={{ fontSize: 13, marginTop: 5 }}>{record.summary}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>
+                          Idempotency key: {record.idempotencyKey} · {new Date(record.createdAt).toLocaleString()}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12 }}>
-                Configure CMMS_API_URL and CMMS_API_KEY in the backend / Cloud Run environment, then restart the service. Use a sandbox endpoint for testing.
+                To connect a real sandbox, configure CMMS_API_URL and CMMS_API_KEY on the backend / Cloud Run service. The adapter sends the transaction ID as Idempotency-Key; the remote system should honour that header. Never place CMMS credentials in frontend code.
               </div>
             </div>
           </div>

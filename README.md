@@ -21,7 +21,9 @@ Handover validation currently checks required fields on stored handover records.
 
 ## CMMS configuration
 
-The connector supports a generic REST/webhook endpoint. Configure it on the **backend only**:
+The connector starts in a built-in local CMMS sandbox when no external URL is configured. Confirmed work orders receive a stable sandbox external ID (`SBX-WO-*`) and are persisted in the demo database. Repeated syncs reuse the existing record by source work-order ID / transaction-backed idempotency key. Each attempt or replay is written to the PlantPulse audit log.
+
+To connect a separate CMMS test instance, configure the generic REST/webhook endpoint on the **backend only**:
 
 ```bash
 CMMS_API_URL=https://your-cmms-sandbox.example.com/work-orders
@@ -30,7 +32,9 @@ CMMS_API_KEY=your-server-side-token
 
 For Cloud Run, set these as service environment variables or secrets. Never enter or commit CMMS credentials in frontend code. The UI distinguishes the local demo mirror from an external webhook that has merely been configured. A sync is considered successful only when the external endpoint returns a successful HTTP status. Use a sandbox endpoint during testing; each manual sync sends a real work-order payload.
 
-The generic connector currently sends a POST payload. SAP PM, IBM Maximo, MaintainX, Fiix, or other systems may require a dedicated adapter for their authentication, schema, and lifecycle APIs.
+The generic connector sends a POST payload with `Idempotency-Key` (the PlantPulse transaction ID) and `X-PlantPulse-Work-Order-ID` headers. A remote CMMS should honour the idempotency header and return its record ID in `externalId`, `id`, or `X-Resource-ID`. A successful HTTP response is recorded with the returned external ID when supplied. SAP PM, IBM Maximo, MaintainX, Fiix, or other systems may require a dedicated adapter for their authentication, schema, and lifecycle APIs.
+
+The built-in sandbox is a local prototype record store, not a live CMMS or durable production database. Cloud Run's local filesystem is ephemeral; use managed persistent storage before operational use. Work-order creation remains behind the existing explicit operator confirmation gate.
 
 ## Quick start
 
@@ -56,9 +60,9 @@ npm start
 Configure secrets/environment variables in Cloud Run rather than committing them:
 
 ```bash
-gcloud run deploy plantpulse \
+gcloud run deploy plantpulse-git \
   --source . \
-  --region asia-south1 \
+  --region me-central1 \
   --allow-unauthenticated
 ```
 
