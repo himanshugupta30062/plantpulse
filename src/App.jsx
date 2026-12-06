@@ -543,7 +543,7 @@ export default function App() {
         ...prev,
         {
           role: data.safetyAlert ? 'safety' : 'agent',
-          text: data.warning ? `${data.reply}\\n\\n⚠️ ${data.warning}` : data.reply,
+          text: data.warning ? `${data.reply}\n\n⚠️ ${data.warning}` : data.reply,
           txnId: data.txnId,
           mode: data.mode,
         },
