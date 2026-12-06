@@ -1375,46 +1375,68 @@ export default function App() {
 
         {/* SCREEN 3: WORK ORDERS */}
         {activeTab === 'workorders' && (
-          <div className="panel">
-            <div className="panel-header">
-              <h2>Work Orders ({plantState?.workOrders?.length || 0})</h2>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Created via Voice Confirmation Gate</span>
-            </div>
-            <div style={{ overflowX: 'auto' }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Machine</th>
-                    <th>Description</th>
-                    <th>Priority</th>
-                    <th>Team</th>
-                    <th>SOP Ref</th>
-                    <th>Status</th>
-                    <th>Transaction ID</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {plantState?.workOrders?.map((wo) => (
-                    <tr key={wo.id}>
-                      <td><strong>{wo.id}</strong></td>
-                      <td>{wo.machineName}</td>
-                      <td>{wo.title}</td>
-                      <td><span className={`badge ${wo.priority === 'high' ? 'critical' : 'warning'}`}>{wo.priority}</span></td>
-                      <td>{wo.assignedTeam}</td>
-                      <td>{wo.sopRef}</td>
-                      <td><span className={`badge ${wo.status}`}>{wo.status.replace('_', ' ')}</span></td>
-                      <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{wo.txnId}</td>
-                      <td>
-                        <button className="btn" onClick={() => toggleWorkOrderStatus(wo)} disabled={authUser?.role !== 'admin'}>
-                          {wo.status === 'completed' ? 'Reopen' : 'Mark Done'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2>Work Orders</h2>
+                  <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.5 }}>
+                    Tasks created to inspect, repair or maintain a machine. Each task shows who is responsible and whether the work is finished.
+                  </p>
+                </div>
+                <span className="pill">{plantState?.workOrders?.length || 0} total</span>
+              </div>
+              <div className="context-card" style={{ marginBottom: 14 }}>
+                <strong>Incident vs. work order</strong>
+                <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5, marginTop: 5 }}>
+                  An incident is a reported machine problem. A work order is the follow-up task assigned to a team to investigate or fix it.
+                </p>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {plantState?.workOrders?.map((wo) => (
+                  <div key={wo.id} className="context-card" style={{ marginBottom: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <strong>{wo.title}</strong>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{wo.id} · {wo.machineName || wo.machineId}</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <span className={`badge ${wo.priority === 'high' ? 'critical' : 'warning'}`}>{String(wo.priority || 'normal').replaceAll('_', ' ')} priority</span>
+                        <span className={`badge ${wo.status}`}>{String(wo.status || 'unknown').replaceAll('_', ' ')}</span>
+                      </div>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 12 }}>
+                      <div>
+                        <div className="context-label">Responsible team</div>
+                        <div style={{ fontSize: 13 }}>{wo.assignedTeam || 'Not assigned'}</div>
+                      </div>
+                      <div>
+                        <div className="context-label">Procedure to follow</div>
+                        <div style={{ fontSize: 13 }}>{wo.sopRef || 'Not specified'}</div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                      <details style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        <summary style={{ cursor: 'pointer' }}>Technical references</summary>
+                        <div style={{ marginTop: 5 }}>Transaction ID: <code>{wo.txnId || 'Not available'}</code></div>
+                        <div>Procedure reference: <code>{wo.sopRef || 'Not available'}</code></div>
+                      </details>
+                      <button className="btn" onClick={() => toggleWorkOrderStatus(wo)} disabled={authUser?.role !== 'admin'}>
+                        {wo.status === 'completed' ? 'Reopen task' : 'Mark task done'}
+                      </button>
+                    </div>
+                    {authUser?.role !== 'admin' && (
+                      <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 7 }}>Status changes are restricted to an administrator in this prototype.</p>
+                    )}
+                  </div>
+                ))}
+                {(!plantState?.workOrders || plantState.workOrders.length === 0) && (
+                  <div className="context-card">
+                    <strong>No work orders yet</strong>
+                    <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5 }}>When PlantPulse creates a maintenance task, it will appear here with its machine, assigned team and status.</p>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
