@@ -19,6 +19,15 @@ The built-in validation suite uses a small, deterministic text dataset. Its retr
 
 Handover validation currently checks required fields on stored handover records. It does not yet prove that every open incident, work order, and safety concern is represented in each handover. Do not present these prototype metrics as independently validated factory performance.
 
+## Authentication and access control
+
+PlantPulse uses Google Identity Services for sign-in and verifies every Google ID token on the server with `google-auth-library`. The OAuth Web Client ID is public configuration; set `GOOGLE_OAUTH_CLIENT_ID` on Cloud Run and configure the OAuth client with these **Authorized JavaScript origins**:
+
+- `https://plantpulse-git-574018891058.me-central1.run.app`
+- `http://localhost:5173` (local Vite development)
+
+No redirect URI is required for the Google Identity Services button flow. Add the verified account emails to `PLANTPULSE_ADMIN_EMAILS` and `PLANTPULSE_OPERATOR_EMAILS` as comma-separated values. Admins inherit operator permissions. Signed-in accounts not on either list receive read-only `viewer` access. Keep these allowlists in Cloud Run configuration; do not commit personal email addresses. The browser keeps the Google ID token in memory only, so a page refresh requires signing in again. `/api/health` and the minimal sign-in configuration/session endpoints remain public; application APIs require a verified token.
+
 ## CMMS configuration
 
 The connector starts in a built-in local CMMS sandbox when no external URL is configured. Confirmed work orders receive a stable sandbox external ID (`SBX-WO-*`) and are persisted in the demo database. Repeated syncs reuse the existing record by source work-order ID / transaction-backed idempotency key. Each attempt or replay is written to the PlantPulse audit log.
@@ -73,4 +82,4 @@ gcloud run deploy plantpulse-git \
   --allow-unauthenticated
 ```
 
-Set `GEMINI_API_KEY`, and optionally `CMMS_API_URL` / `CMMS_API_KEY`, through Cloud Run environment configuration or Secret Manager.
+Set `GEMINI_API_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `PLANTPULSE_ADMIN_EMAILS`, and `PLANTPULSE_OPERATOR_EMAILS`, and optionally `CMMS_API_URL` / `CMMS_API_KEY`, through Cloud Run environment configuration or Secret Manager. Keep API keys in Secret Manager; the OAuth client ID and role allowlists are non-secret configuration.

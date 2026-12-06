@@ -39,6 +39,12 @@ const DEMO_PROMPTS = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('live');
+  const [authConfig, setAuthConfig] = useState(null);
+  const [authUser, setAuthUser] = useState(null);
+  const [authToken, setAuthToken] = useState('');
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const googleButtonRef = useRef(null);
   const [theme, setTheme] = useState(() => {
     try { return localStorage.getItem('plantpulse-theme') || 'dark'; } catch { return 'dark'; }
   });
@@ -89,9 +95,16 @@ export default function App() {
   const voiceMeterRef = useRef(null);
   const chatEndRef = useRef(null);
 
+  function apiFetch(url, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    return fetch(url, { ...options, headers });
+  }
+
   async function refreshState() {
+    if (!authToken) return;
     try {
-      const res = await fetch('/api/state');
+      const res = await apiFetch('/api/state');
       const data = await res.json();
       setPlantState(data);
     } catch (err) {
@@ -113,9 +126,73 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    refreshState();
-    fetch('/api/cmms/config').then((r) => r.json()).then(setCmmsConfig).catch(() => {});
+    let active = true;
+    fetch('/api/auth/config')
+      .then((response) => response.json())
+      .then((config) => { if (active) setAuthConfig(config); })
+      .catch(() => { if (active) setAuthError('Could not load Google sign-in configuration.'); })
+      .finally(() => { if (active) setAuthLoading(false); });
+    return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!authConfig?.enabled || !authConfig.clientId || !googleButtonRef.current) return undefined;
+    let cancelled = false;
+    const renderGoogleButton = () => {
+      if (cancelled || !window.google?.accounts?.id || !googleButtonRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: authConfig.clientId,
+        callback: async (response) => {
+          setAuthError('');
+          try {
+            const result = await fetch('/api/auth/session', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ credential: response.credential }),
+            });
+            const data = await result.json();
+            if (!result.ok) throw new Error(data.error || 'Google sign-in could not be verified.');
+            setAuthToken(response.credential);
+            setAuthUser(data.user);
+          } catch (error) {
+            setAuthError(error.message || 'Google sign-in failed. Please try again.');
+          }
+        },
+        auto_select: false,
+        cancel_on_tap_outside: true,
+      });
+      googleButtonRef.current.replaceChildren();
+      window.google.accounts.id.renderButton(googleButtonRef.current, {
+        theme: theme === 'light' ? 'outline' : 'filled_blue',
+        size: 'large',
+        shape: 'rectangular',
+        text: 'signin_with',
+        width: 280,
+      });
+    };
+    const existingScript = document.getElementById('google-identity-services');
+    if (window.google?.accounts?.id) {
+      renderGoogleButton();
+    } else if (existingScript) {
+      existingScript.addEventListener('load', renderGoogleButton, { once: true });
+    } else {
+      const script = document.createElement('script');
+      script.id = 'google-identity-services';
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = renderGoogleButton;
+      script.onerror = () => setAuthError('Google sign-in could not load. Check your network or authorized JavaScript origins.');
+      document.head.appendChild(script);
+    }
+    return () => { cancelled = true; };
+  }, [authConfig?.clientId, authConfig?.enabled, theme]);
+
+  useEffect(() => {
+    if (!authToken) return;
+    refreshState();
+    apiFetch('/api/cmms/config').then((r) => r.json()).then(setCmmsConfig).catch(() => {});
+  }, [authToken]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -417,7 +494,7 @@ export default function App() {
           parts: [{ text: m.text }],
         }));
 
-      const res = await fetch('/api/agent/turn', {
+      const res = await apiFetch('/api/agent/turn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -568,7 +645,7 @@ export default function App() {
     if (!pendingAction?.confirmationId || loading) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/agent/confirm', {
+      const res = await apiFetch('/api/agent/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirmationId: pendingAction.confirmationId, approved }),
@@ -664,7 +741,7 @@ export default function App() {
 
   async function handleResetDemo() {
     stopSpeaking();
-    const res = await fetch('/api/reset', { method: 'POST' });
+    const res = await apiFetch('/api/reset', { method: 'POST' });
     const data = await res.json();
     setPlantState(data);
     setPendingAction(null);
@@ -681,7 +758,7 @@ export default function App() {
 
   async function toggleWorkOrderStatus(wo) {
     const nextStatus = wo.status === 'completed' ? 'in_progress' : 'completed';
-    await fetch(`/api/work-orders/${wo.id}`, {
+    await apiFetch(`/api/work-orders/${wo.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: nextStatus }),
@@ -690,7 +767,7 @@ export default function App() {
   }
 
   async function acknowledgeHandover(handoverId) {
-    await fetch(`/api/handovers/${handoverId}/acknowledge`, {
+    await apiFetch(`/api/handovers/${handoverId}/acknowledge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ acknowledgedBy: 'Shift B Supervisor' }),
@@ -701,7 +778,7 @@ export default function App() {
   async function testGeminiKey() {
     setKeyStatus({ loading: true, message: 'Testing server key...' });
     try {
-      const res = await fetch('/api/test-key', { method: 'POST' });
+      const res = await apiFetch('/api/test-key', { method: 'POST' });
       const data = await res.json();
       setKeyStatus(data);
     } catch {
@@ -712,7 +789,7 @@ export default function App() {
   async function runValidation() {
     setEvalError('');
     try {
-      const res = await fetch('/api/eval/run');
+      const res = await apiFetch('/api/eval/run');
       if (!res.ok) throw new Error('Validation endpoint returned an error.');
       const data = await res.json();
       setEvalReport(data);
@@ -724,7 +801,7 @@ export default function App() {
   async function syncCmmsWorkOrder(workOrderId) {
     setCmmsSyncLoading(workOrderId);
     try {
-      const res = await fetch(`/api/cmms/sync/${workOrderId}`, { method: 'POST' });
+      const res = await apiFetch(`/api/cmms/sync/${workOrderId}`, { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || data.error || 'CMMS sync failed.');
       setCmmsSyncResults((previous) => ({ ...previous, [workOrderId]: data }));
@@ -766,6 +843,36 @@ export default function App() {
 
   const activeMachine = plantState?.machines?.find((m) => m.id === activeMachineId) || plantState?.machines?.[3];
 
+  function signOut() {
+    window.google?.accounts?.id?.disableAutoSelect?.();
+    liveVoiceRef.current?.stop();
+    liveVoiceRef.current = null;
+    setAuthToken('');
+    setAuthUser(null);
+    setPlantState(null);
+    setPendingAction(null);
+    setMessages([{ role: 'agent', text: 'You have signed out of PlantPulse.' }]);
+  }
+
+  if (authLoading) {
+    return <div className="auth-shell"><div className="auth-card"><div className="brand-logo">PP</div><h1>PlantPulse</h1><p>Preparing secure sign-in…</p></div></div>;
+  }
+
+  if (!authUser || !authToken) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <div className="brand-logo">PP</div>
+          <h1>Sign in to PlantPulse</h1>
+          <p>Use your authorised Google account to access plant operations and shift intelligence.</p>
+          {authConfig?.enabled ? <div ref={googleButtonRef} className="google-signin-button" /> : <div className="auth-notice">Google Sign-In is not configured yet. Set GOOGLE_OAUTH_CLIENT_ID on the PlantPulse Cloud Run service.</div>}
+          {authError && <div className="auth-error" role="alert">{authError}</div>}
+          <small>Access is role-controlled. Only approved operators and administrators can perform actions.</small>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       {/* Top Header */}
@@ -797,6 +904,8 @@ export default function App() {
               <option value="system">System</option>
             </select>
           </label>
+          <span className="pill" title={authUser.email}>{authUser.name} · {authUser.role}</span>
+          <button className="btn" onClick={signOut}>Sign out</button>
           <button className="btn" onClick={() => setVoiceOutput((v) => !v)} title="Toggle Voice Playback">
             {voiceOutput ? <Volume2 size={15} /> : <VolumeX size={15} />}
             {voiceOutput ? 'Voice On' : 'Muted'}
