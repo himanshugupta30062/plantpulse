@@ -35,7 +35,7 @@ test('MaintainX adapter uses an idempotent external-ID upsert and maps PlantPuls
   assert.equal(request.options.method, 'PATCH');
   assert.equal(request.options.headers.Authorization, 'Bearer test-token');
   assert.equal(request.options.headers['x-organization-id'], '42');
-  assert.equal(request.body.externalId, 'WO-MX-104');
+  assert.equal(request.body.externalId, undefined);
   assert.equal(request.body.title, 'Investigate abnormal vibration');
   assert.equal(request.body.priority, 'HIGH');
   assert.equal(request.body.type, 'REACTIVE');

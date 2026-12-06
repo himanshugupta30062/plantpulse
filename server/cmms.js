@@ -133,7 +133,6 @@ function buildMaintainXWorkOrder(workOrder, payload) {
       plantPulseStatus: payload.status || null,
       idempotencyKey: payload.idempotencyKey,
     },
-    externalId: workOrder.id,
     priority,
     type: 'REACTIVE',
   };
@@ -168,14 +167,37 @@ async function syncWorkOrderToMaintainX(workOrder, {
   if (organizationId) headers['x-organization-id'] = String(organizationId);
 
   try {
-    const response = await fetchImpl(endpoint, {
+    const mxBody = buildMaintainXWorkOrder(workOrder, payload);
+    let response = await fetchImpl(endpoint, {
       method: 'PATCH',
       headers,
-      body: JSON.stringify(buildMaintainXWorkOrder(workOrder, payload)),
+      body: JSON.stringify(mxBody),
       signal: AbortSignal.timeout(10000),
     });
+    let rawText = await response.text();
+
+    // If MaintainX rejects external-ID PATCH (400/404, e.g. plan/org lacks externalId upsert), fall back to POST /workorders
+    if (!response.ok && (response.status === 400 || response.status === 404)) {
+      const postEndpoint = `${baseUrl.replace(/\/+$/, '')}/workorders`;
+      const { externalId: _omit, ...postBody } = mxBody;
+      const postResp = await fetchImpl(postEndpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(postBody),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (postResp.ok) {
+        response = postResp;
+        rawText = await postResp.text();
+      } else {
+        const postErrText = await postResp.text();
+        rawText = `PATCH ${response.status}: ${rawText} | POST ${postResp.status}: ${postErrText}`;
+        response = postResp;
+      }
+    }
+
     let responseBody = {};
-    try { responseBody = await response.json(); } catch { responseBody = {}; }
+    try { responseBody = rawText ? JSON.parse(rawText) : {}; } catch { responseBody = {}; }
     const remoteId = responseBody.id ?? responseBody.externalId ?? responseBody.workOrder?.id ?? null;
     return {
       synced: response.ok,
@@ -186,13 +208,13 @@ async function syncWorkOrderToMaintainX(workOrder, {
       externalId: remoteId === null ? workOrder.id : String(remoteId),
       idempotencyKey: payload.idempotencyKey,
       message: response.ok
-        ? 'MaintainX accepted the idempotent work-order upsert.'
+        ? 'MaintainX accepted the work-order sync.'
         : `MaintainX rejected the work-order request (HTTP ${response.status}).`,
       error: response.ok
         ? null
         : responseBody.message ||
           responseBody.error ||
-          (Object.keys(responseBody).length ? JSON.stringify(responseBody) : null),
+          (rawText ? rawText.slice(0, 300) : null),
       payload,
     };
   } catch (error) {
