@@ -1105,7 +1105,7 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="auth-notice">
-                      Admin approval is required to create a work order. <button className="btn" onClick={() => setShowAdminSignIn(true)}>Admin sign-in</button>
+                      Admin approval is required to create a work order.
                     </div>
                   )}
                 </div>
