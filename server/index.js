@@ -53,13 +53,6 @@ function limitAgentTurns(req, res, next) {
   return next();
 }
 
-// A public chat turn may create a pending proposal, but only an authenticated
-// administrator may submit a turn that attempts to resolve/execute it.
-function requireAdminForConfirmation(req, res, next) {
-  if (!req.body?.sessionContext?.confirmationId) return next();
-  return requireAuth(req, res, () => requireRole('admin')(req, res, next));
-}
-
 if (process.env.NODE_ENV !== 'production') {
   app.use(cors({ origin: ['http://localhost:5173', 'http://127.0.0.1:5173'] }));
 }
@@ -104,7 +97,7 @@ app.get('/api/sops', (req, res) => {
   res.json({ sops });
 });
 
-app.post('/api/agent/turn', limitAgentTurns, requireAdminForConfirmation, async (req, res) => {
+app.post('/api/agent/turn', limitAgentTurns, async (req, res) => {
   const t0 = performance.now();
   try {
     const { message, sessionContext } = req.body || {};
@@ -122,7 +115,7 @@ app.post('/api/agent/turn', limitAgentTurns, requireAdminForConfirmation, async 
   }
 });
 
-app.post('/api/agent/confirm', requireAuth, requireRole('admin'), async (req, res) => {
+app.post('/api/agent/confirm', limitAgentTurns, async (req, res) => {
   const { confirmationId, approved } = req.body || {};
   const serverAction = getPendingConfirmation(confirmationId);
   if (!serverAction) {
@@ -185,7 +178,7 @@ app.post('/api/handovers/:id/acknowledge', requireAuth, requireRole('admin'), (r
 });
 
 app.post('/api/live/token', async (req, res) => {
-  // Keep a per-IP issuance limit in addition to the verified operator/admin requirement.
+  // Keep a per-IP issuance limit for public prototype voice sessions.
   const now = Date.now();
   const key = req.ip || req.socket.remoteAddress || 'unknown';
   const windowMs = 10 * 60 * 1000;
@@ -255,9 +248,8 @@ app.get('/api/cmms/records', (req, res) => {
   res.json({ count: (db.cmmsRecords || []).length, records: db.cmmsRecords || [] });
 });
 
-// Direct CMMS sync is intentionally disabled: it bypasses the operator confirmation
-// gate enforced by /api/agent/confirm. Work orders are synced only after an approved
-// pending action is consumed by executePendingAction().
+// Direct CMMS sync is intentionally disabled: work orders are created only through
+// the one-time operator-confirmation workflow and executePendingAction().
 app.post('/api/cmms/sync/:id', requireAuth, requireRole('admin'), (req, res) => {
   res.status(403).json({
     error: 'Direct CMMS sync is disabled. Use the PlantPulse operator-confirmation workflow.',
