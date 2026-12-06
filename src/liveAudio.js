@@ -1,3 +1,5 @@
+import { summarizeAudioLevels } from './voiceMetrics.js';
+
 const LIVE_WS_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
 export function downsampleToPcm16(input, inputSampleRate, outputSampleRate = 16000) {
@@ -56,9 +58,28 @@ export class GeminiLiveMicrophone {
     this.transcript = '';
     this.stopped = false;
     this.turnHandled = false;
+    this.metrics = { startedAt: null, tokenReceivedAt: null, setupCompleteAt: null, microphoneStartedAt: null, firstAudioFrameAt: null, firstTranscriptAt: null, finalTranscriptAt: null };
+    this.audioLevelSamples = [];
+  }
+
+  getMetrics() {
+    const elapsed = (end, start) => Number.isFinite(end) && Number.isFinite(start) ? Math.round(end - start) : null;
+    const audioLevels = summarizeAudioLevels(this.audioLevelSamples);
+    return {
+      tokenProvisionMs: elapsed(this.metrics.tokenReceivedAt, this.metrics.startedAt),
+      websocketSetupMs: elapsed(this.metrics.setupCompleteAt, this.metrics.tokenReceivedAt),
+      microphoneStartupMs: elapsed(this.metrics.microphoneStartedAt, this.metrics.setupCompleteAt),
+      firstAudioFrameAfterMicMs: elapsed(this.metrics.firstAudioFrameAt, this.metrics.microphoneStartedAt),
+      firstTranscriptAfterMicMs: elapsed(this.metrics.firstTranscriptAt, this.metrics.microphoneStartedAt),
+      finalTranscriptAfterMicMs: elapsed(this.metrics.finalTranscriptAt, this.metrics.microphoneStartedAt),
+      audioInputLevel: audioLevels,
+      timingClock: 'performance.now() in the browser; client-side measurements',
+      audioLevelNote: 'Relative dBFS from microphone PCM frames; not calibrated dBA and not a validated factory-noise measurement.',
+    };
   }
 
   async start() {
+    this.metrics.startedAt = performance.now();
     this.onStatus('connecting');
     const tokenResponse = await fetch('/api/live/token', { method: 'POST' });
     const tokenData = await tokenResponse.json().catch(() => ({}));
@@ -66,6 +87,7 @@ export class GeminiLiveMicrophone {
       throw new Error(tokenData.error || 'Could not obtain a short-lived Live token.');
     }
 
+    this.metrics.tokenReceivedAt = performance.now();
     const url = new URL(LIVE_WS_ENDPOINT);
     url.searchParams.set('access_token', tokenData.token);
     await this.connect(url.toString(), tokenData.model);
@@ -103,6 +125,7 @@ export class GeminiLiveMicrophone {
           return;
         }
         if (message.setupComplete && !settled) {
+          this.metrics.setupCompleteAt = performance.now();
           settled = true;
           window.clearTimeout(timeout);
           resolve();
@@ -111,14 +134,17 @@ export class GeminiLiveMicrophone {
         const content = message.serverContent;
         const text = content?.inputTranscription?.text || content?.interimInputTranscription?.text;
         if (typeof text === 'string' && text.trim()) {
+          if (this.metrics.firstTranscriptAt === null) this.metrics.firstTranscriptAt = performance.now();
           this.transcript = text.trim();
           this.turnHandled = false;
         }
         if ((content?.generationComplete || content?.turnComplete || content?.inputTranscription?.finished) && this.transcript && !this.turnHandled) {
           const finalTranscript = this.transcript;
+          this.metrics.finalTranscriptAt = performance.now();
+          const benchmarkMetrics = this.getMetrics();
           this.transcript = '';
           this.turnHandled = true;
-          this.onTranscript(finalTranscript);
+          this.onTranscript(finalTranscript, benchmarkMetrics);
         }
         if (content?.interrupted) {
           this.transcript = '';
@@ -166,6 +192,7 @@ export class GeminiLiveMicrophone {
     });
     this.audioContext = new AudioContextClass();
     await this.audioContext.resume();
+    this.metrics.microphoneStartedAt = performance.now();
     this.source = this.audioContext.createMediaStreamSource(this.stream);
     this.processor = this.audioContext.createScriptProcessor(2048, 1, 1);
     this.muteGain = this.audioContext.createGain();
@@ -174,6 +201,15 @@ export class GeminiLiveMicrophone {
     this.processor.onaudioprocess = (event) => {
       if (this.stopped || this.socket?.readyState !== WebSocket.OPEN) return;
       const input = event.inputBuffer.getChannelData(0);
+      const now = performance.now();
+      if (this.metrics.firstAudioFrameAt === null) this.metrics.firstAudioFrameAt = now;
+      let sumSquares = 0;
+      let peak = 0;
+      for (let i = 0; i < input.length; i += 1) {
+        sumSquares += input[i] * input[i];
+        peak = Math.max(peak, Math.abs(input[i]));
+      }
+      this.audioLevelSamples.push({ rms: Math.sqrt(sumSquares / input.length), peak });
       const pcm = downsampleToPcm16(input, this.audioContext.sampleRate, 16000);
       if (!pcm.length) return;
       this.socket.send(JSON.stringify({
