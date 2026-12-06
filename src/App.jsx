@@ -1443,99 +1443,121 @@ export default function App() {
 
         {/* SCREEN 4: SHIFT HANDOVER */}
         {activeTab === 'handover' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
               <h2 style={{ marginBottom: 6 }}>Shift Handover</h2>
               <p style={{ color: 'var(--text-muted)', fontSize: 14, lineHeight: 1.5 }}>
-                Review what the previous shift reported, check unfinished work, then acknowledge that your shift has received the update.
+                A quick briefing for the incoming shift: what happened, what still needs attention and who is handling it.
               </p>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-                <span className="pill">1. Read the update</span>
-                <span className="pill">2. Check open work</span>
-                <span className="pill">3. Acknowledge receipt</span>
-                <button className="btn" onClick={exportHandoverReport}>Export handover report</button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+              <div className="context-card" style={{ marginBottom: 0 }}>
+                <div className="context-label">Needs acknowledgement</div>
+                <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{(plantState?.handovers || []).filter((ho) => !ho.acknowledgedBy).length}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Updates not yet received</div>
+              </div>
+              <div className="context-card" style={{ marginBottom: 0 }}>
+                <div className="context-label">Open machine issues</div>
+                <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{(plantState?.incidents || []).filter((inc) => inc.status !== 'resolved').length}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Faults still being tracked</div>
+              </div>
+              <div className="context-card" style={{ marginBottom: 0 }}>
+                <div className="context-label">Work still in progress</div>
+                <div style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>{(plantState?.workOrders || []).filter((wo) => !['completed', 'closed'].includes(String(wo.status).toLowerCase())).length}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Tasks not marked complete</div>
               </div>
             </div>
 
-            <div className="live-grid">
-              <div className="panel">
-                <div className="panel-header">
-                  <div>
-                    <h3>Shift updates</h3>
-                    <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Each entry records what the outgoing shift is passing to the incoming shift.</p>
-                  </div>
-                  <span className="pill live">{plantState?.handovers?.length || 0} handovers</span>
+            <div className="panel">
+              <div className="panel-header">
+                <div>
+                  <h3>Updates from the previous shift</h3>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Read each update, check the follow-up task and acknowledge when your shift has received it.</p>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {plantState?.handovers?.map((ho) => {
-                    const relatedOrders = (plantState?.workOrders || []).filter((wo) => wo.machineId === ho.machineId && !['completed', 'closed'].includes(String(wo.status).toLowerCase()));
-                    const actionStatus = handoverActionStatus[ho.id];
-                    return (
-                      <div key={ho.id} className="context-card" style={{ marginBottom: 0 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                          <strong>{ho.id} · {ho.machineName || ho.machineId}</strong>
-                          <span className="pill">{ho.fromShift} → {ho.toShift}</span>
+                <button className="btn" onClick={exportHandoverReport}>Export report</button>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {plantState?.handovers?.map((ho) => {
+                  const relatedOrders = (plantState?.workOrders || []).filter((wo) => wo.machineId === ho.machineId && !['completed', 'closed'].includes(String(wo.status).toLowerCase()));
+                  const actionStatus = handoverActionStatus[ho.id];
+                  return (
+                    <div key={ho.id} className="context-card" style={{ marginBottom: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                        <div>
+                          <strong>{ho.machineName || ho.machineId}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>{ho.fromShift} → {ho.toShift} · {new Date(ho.timestamp).toLocaleString()}</div>
                         </div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 5 }}>WHAT THE PREVIOUS SHIFT REPORTED</div>
-                        <p style={{ fontSize: 14, lineHeight: 1.55, marginBottom: 10 }}>{ho.summary}</p>
-                        <div style={{ background: 'var(--bg-inset)', border: '1px solid var(--border)', borderRadius: 10, padding: 10, marginBottom: 10 }}>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 5 }}>WORK TO FOLLOW UP</div>
-                          {relatedOrders.length ? relatedOrders.map((wo) => (
-                            <div key={wo.id} style={{ fontSize: 13, lineHeight: 1.5 }}>
-                              <strong>{wo.id}</strong> · {wo.title} <span className="pill">{String(wo.status).replaceAll('_', ' ')}</span>
-                              {wo.assignedTeam ? <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Assigned to {wo.assignedTeam}</div> : null}
-                            </div>
-                          )) : <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>No open work order is linked to this machine in the current demo records.</p>}
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            {new Date(ho.timestamp).toLocaleString()} · Ref: {ho.txnId}
+                        {ho.acknowledgedBy ? <span className="badge operational">Received</span> : <span className="badge warning">Awaiting receipt</span>}
+                      </div>
+
+                      <div style={{ marginTop: 12 }}>
+                        <div className="context-label">What happened</div>
+                        <p style={{ fontSize: 14, lineHeight: 1.55, marginTop: 4 }}>{ho.summary}</p>
+                      </div>
+
+                      <div style={{ background: 'var(--bg-inset)', border: '1px solid var(--border)', borderRadius: 10, padding: 10, marginTop: 10 }}>
+                        <div className="context-label">What still needs doing</div>
+                        {relatedOrders.length ? relatedOrders.map((wo) => (
+                          <div key={wo.id} style={{ fontSize: 13, lineHeight: 1.5, marginTop: 5 }}>
+                            <strong>{wo.title}</strong>
+                            <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>{wo.id} · {wo.assignedTeam || 'No team assigned'} · {String(wo.status).replaceAll('_', ' ')}</div>
                           </div>
-                          {ho.acknowledgedBy ? (
-                            <span className="pill live">Received by {ho.acknowledgedBy}{ho.acknowledgedAt ? ` · ${new Date(ho.acknowledgedAt).toLocaleString()}` : ''}</span>
-                          ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              {typeof actionStatus === 'string' && actionStatus !== 'saving' && actionStatus !== 'done' && (
-                                <span role="alert" style={{ color: 'var(--status-danger-text)', fontSize: 12 }}>{actionStatus}</span>
-                              )}
-                              <button className="btn primary" disabled={actionStatus === 'saving'} onClick={() => acknowledgeHandover(ho.id)}>
-                                {actionStatus === 'saving' ? 'Saving…' : 'Acknowledge receipt'}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                        {actionStatus === 'done' && !ho.acknowledgedBy && <p style={{ color: 'var(--status-success-text)', fontSize: 12, marginTop: 8 }}>Acknowledgement saved. Refreshing handover record…</p>}
+                        )) : <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>No unfinished work order is linked to this machine in the current records.</p>}
                       </div>
-                    );
-                  })}
-                  {!plantState?.handovers?.length && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No shift handovers have been recorded yet.</p>}
-                </div>
-              </div>
 
-              <div className="panel">
-                <div className="panel-header">
-                  <div>
-                    <h3>Open incidents</h3>
-                    <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Faults that are not yet marked resolved.</p>
-                  </div>
-                  <span className="pill">{plantState?.incidents?.filter((i) => i.status !== 'resolved').length || 0} open</span>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {plantState?.incidents?.filter((inc) => inc.status !== 'resolved').map((inc) => (
-                    <div key={inc.id} className="context-card" style={{ marginBottom: 0 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                        <strong>{inc.id} · {inc.machineName}</strong>
-                        <span className={`badge ${inc.status}`}>{inc.status}</span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+                        {ho.acknowledgedBy ? (
+                          <span style={{ fontSize: 12, color: 'var(--status-success-text)' }}>Received by {ho.acknowledgedBy}{ho.acknowledgedAt ? ` · ${new Date(ho.acknowledgedAt).toLocaleString()}` : ''}</span>
+                        ) : (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            {typeof actionStatus === 'string' && actionStatus !== 'saving' && actionStatus !== 'done' && <span role="alert" style={{ color: 'var(--status-danger-text)', fontSize: 12 }}>{actionStatus}</span>}
+                            <button className="btn primary" disabled={actionStatus === 'saving'} onClick={() => acknowledgeHandover(ho.id)}>
+                              {actionStatus === 'saving' ? 'Saving…' : 'Acknowledge this update'}
+                            </button>
+                          </div>
+                        )}
+                        <details style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          <summary style={{ cursor: 'pointer' }}>Technical reference</summary>
+                          <code>{ho.id} · {ho.txnId || 'No transaction ID'}</code>
+                        </details>
                       </div>
-                      <div style={{ fontSize: 13, lineHeight: 1.5 }}>{inc.symptom}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>Reported by {inc.reportedBy}</div>
+                      {actionStatus === 'done' && !ho.acknowledgedBy && <p style={{ color: 'var(--status-success-text)', fontSize: 12, marginTop: 8 }}>Acknowledgement saved. Refreshing the update…</p>}
                     </div>
-                  ))}
-                  {!plantState?.incidents?.some((inc) => inc.status !== 'resolved') && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>There are no open incidents in the current demo records.</p>}
-                </div>
+                  );
+                })}
+                {!plantState?.handovers?.length && (
+                  <div className="context-card">
+                    <strong>No shift updates yet</strong>
+                    <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 5 }}>When an outgoing shift records an update, it will appear here with the machine issue and any unfinished work.</p>
+                  </div>
+                )}
               </div>
             </div>
-            <p style={{ color: 'var(--text-muted)', fontSize: 11 }}>Demo handover records · Acknowledgement records receipt of the update; it does not close incidents or complete work orders.</p>
+
+            <div className="panel">
+              <div className="panel-header">
+                <div>
+                  <h3>Machine issues still open</h3>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Reported faults that have not been marked as resolved.</p>
+                </div>
+                <span className="pill">{(plantState?.incidents || []).filter((inc) => inc.status !== 'resolved').length} open</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {(plantState?.incidents || []).filter((inc) => inc.status !== 'resolved').map((inc) => (
+                  <div key={inc.id} className="context-card" style={{ marginBottom: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <strong>{inc.id} · {inc.machineName}</strong>
+                      <span className={`badge ${inc.status}`}>{String(inc.status).replaceAll('_', ' ')}</span>
+                    </div>
+                    <div style={{ fontSize: 13, lineHeight: 1.5, marginTop: 5 }}>{inc.symptom}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Reported by {inc.reportedBy}</div>
+                  </div>
+                ))}
+                {!(plantState?.incidents || []).some((inc) => inc.status !== 'resolved') && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No open machine issues in the current records.</p>}
+              </div>
+            </div>
+            <p style={{ color: 'var(--text-muted)', fontSize: 11 }}>Demo handover records. Acknowledging means your shift has received the update; it does not resolve a fault or complete a work order.</p>
           </div>
         )}
 
