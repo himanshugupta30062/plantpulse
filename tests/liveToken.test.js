@@ -40,7 +40,7 @@ test('requests a short-lived token and never returns the permanent API key', asy
     },
   });
 
-  assert.equal(requestUrl, 'https://generativelanguage.googleapis.com/v1beta/auth_tokens');
+  assert.equal(requestUrl, 'https://generativelanguage.googleapis.com/v1alpha/auth_tokens');
   assert.equal(requestOptions.headers['x-goog-api-key'], 'server-secret-test-key');
   assert.equal(JSON.parse(requestOptions.body).uses, 1);
   assert.deepEqual(result, {
@@ -48,7 +48,7 @@ test('requests a short-lived token and never returns the permanent API key', asy
     model: 'gemini-3.5-transcribe-live',
     expiresAt: '1970-01-01T00:15:00.000Z',
     newSessionExpiresAt: '1970-01-01T00:01:00.000Z',
-    apiVersion: 'v1beta',
+    apiVersion: 'v1alpha',
   });
   assert.equal(JSON.stringify(result).includes('server-secret-test-key'), false);
 });
