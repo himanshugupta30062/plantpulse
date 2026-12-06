@@ -1469,7 +1469,7 @@ export default function App() {
                     Server-side REST/webhook connector. Credentials are never entered into the browser.
                   </div>
                 </div>
-                <span className={`pill ${cmmsConfig.mode === 'external_webhook' ? 'warn' : 'warn'}`}>
+                <span className={`pill ${cmmsConfig.mode === 'sandbox' ? 'live' : 'warn'}`}>
                   {cmmsConfig.mode === 'external_webhook' ? 'External webhook · verify per sync' : cmmsConfig.mode === 'sandbox' ? 'Built-in CMMS sandbox' : 'CMMS sync disabled'}
                 </span>
               </div>
