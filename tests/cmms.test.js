@@ -50,3 +50,18 @@ test('same idempotency key prevents a duplicate even if source work-order ID dif
   assert.equal(replay.duplicate, true);
   assert.equal(replay.externalId, first.externalId);
 });
+
+import { persistCmmsSync } from '../server/cmms.js';
+
+test('persists sandbox mapping and an audit event against the work-order transaction', () => {
+  const result = createSandboxCmmsResult(workOrder, []);
+  const db = { cmmsRecords: [], auditLog: [] };
+  const order = { ...workOrder };
+  const metadata = persistCmmsSync(db, order, result);
+  assert.equal(metadata.synced, true);
+  assert.equal(metadata.externalId, 'SBX-WO-9901');
+  assert.equal(db.cmmsRecords.length, 1);
+  assert.equal(db.auditLog.length, 1);
+  assert.equal(db.auditLog[0].txnId, workOrder.txnId);
+  assert.deepEqual(db.auditLog[0].sources, ['WO-9901', 'SBX-WO-9901']);
+});
