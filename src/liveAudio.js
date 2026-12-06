@@ -1,4 +1,4 @@
-import { summarizeAudioLevels } from './voiceMetrics.js';
+import { calculateLiveVoiceTimings, summarizeAudioLevels } from './voiceMetrics.js';
 
 const LIVE_WS_ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
@@ -64,15 +64,9 @@ export class GeminiLiveMicrophone {
   }
 
   getMetrics() {
-    const elapsed = (end, start) => Number.isFinite(end) && Number.isFinite(start) ? Math.round(end - start) : null;
     const audioLevels = summarizeAudioLevels(this.audioLevelSamples);
     return {
-      tokenProvisionMs: elapsed(this.metrics.tokenReceivedAt, this.metrics.startedAt),
-      websocketSetupMs: elapsed(this.metrics.setupCompleteAt, this.metrics.tokenReceivedAt),
-      microphoneStartupMs: elapsed(this.metrics.microphoneStartedAt, this.metrics.setupCompleteAt),
-      firstAudioFrameAfterMicMs: elapsed(this.metrics.firstAudioFrameAt, this.metrics.microphoneStartedAt),
-      firstTranscriptAfterMicMs: elapsed(this.metrics.firstTranscriptAt, this.metrics.microphoneStartedAt),
-      finalTranscriptAfterMicMs: elapsed(this.metrics.finalTranscriptAt, this.metrics.microphoneStartedAt),
+      ...calculateLiveVoiceTimings(this.metrics),
       audioInputLevel: audioLevels,
       initialAudioLevel: summarizeAudioLevels(this.initialAudioLevelSamples),
       timingClock: 'performance.now() in the browser; client-side measurements',
