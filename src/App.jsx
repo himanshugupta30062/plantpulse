@@ -2176,6 +2176,16 @@ export default function App() {
                     A CMMS (Computerized Maintenance Management System) is software used to track maintenance work. This section shows whether PlantPulse work orders are accepted by the plant’s maintenance system, such as MaintainX. A successful transfer confirms receipt by that system—not that a technician completed the repair.
                   </p>
                 </div>
+                <a
+                  className="btn"
+                  href="https://app.getmaintainx.com/workorders/132594382"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open MaintainX work order 132594382 in a new tab"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 7, textDecoration: 'none', whiteSpace: 'nowrap' }}
+                >
+                  Open MaintainX work order <span aria-hidden="true">↗</span>
+                </a>
                 <span className={`pill ${cmmsConfig.verification === 'verified' ? 'live' : 'warn'}`}>
                   {cmmsConfig.mode === 'sandbox'
                     ? 'Demo mode · not an external system'
