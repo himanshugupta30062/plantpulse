@@ -6,7 +6,12 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { readDb, writeDb, resetDb, appendAudit } from './db.js';
 import { SOP_DOCUMENTS, retrieveSops } from './rag.js';
-import { handleAgentTurn, executePendingAction } from './agent.js';
+import {
+  handleAgentTurn,
+  executePendingAction,
+  consumePendingConfirmation,
+  getPendingConfirmation,
+} from './agent.js';
 import { getCmmsConfig, setCmmsConfig, syncWorkOrderToCmms } from './cmms.js';
 import { runValidationSuite } from './eval.js';
 
@@ -44,14 +49,13 @@ app.get('/api/sops', (req, res) => {
 app.post('/api/agent/turn', async (req, res) => {
   const t0 = performance.now();
   try {
-    const { message, sessionContext, apiKey } = req.body || {};
+    const { message, sessionContext } = req.body || {};
     if (!message || !String(message).trim()) {
       return res.status(400).json({ error: 'Message is required' });
     }
     const result = await handleAgentTurn({
       message: String(message),
       sessionContext: sessionContext || {},
-      apiKeyOverride: apiKey || null,
     });
     res.json({ ...result, serverMs: +(performance.now() - t0).toFixed(2) });
   } catch (err) {
@@ -61,24 +65,26 @@ app.post('/api/agent/turn', async (req, res) => {
 });
 
 app.post('/api/agent/confirm', async (req, res) => {
-  const { pendingAction, approved } = req.body || {};
-  if (!pendingAction) {
-    return res.status(400).json({ error: 'No pendingAction provided' });
+  const { confirmationId, approved } = req.body || {};
+  const serverAction = getPendingConfirmation(confirmationId);
+  if (!serverAction) {
+    return res.status(400).json({ error: 'Invalid or expired confirmationId' });
   }
+  const consumed = consumePendingConfirmation(confirmationId);
   if (!approved) {
     const db = readDb();
     appendAudit(db, {
       type: 'guardrail',
       action: 'confirmation_declined',
-      detail: `Operator declined creating work order for ${pendingAction.machineName}.`,
+      detail: `Operator declined creating work order for ${consumed.machineName}.`,
     });
     writeDb(db);
     return res.json({
-      reply: `Cancelled. No incident or work order created for ${pendingAction.machineName}.`,
+      reply: `Cancelled. No incident or work order created for ${consumed.machineName}.`,
       pendingAction: null,
     });
   }
-  const exec = await executePendingAction(pendingAction);
+  const exec = await executePendingAction(consumed);
   res.json({ ...exec, pendingAction: null });
 });
 
@@ -99,9 +105,9 @@ app.patch('/api/work-orders/:id', (req, res) => {
 });
 
 app.post('/api/test-key', async (req, res) => {
-  const key = req.body?.apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!key) {
-    return res.json({ valid: false, status: 'missing', message: 'No Gemini API key provided.' });
+    return res.json({ valid: false, status: 'missing', message: 'GEMINI_API_KEY is not set in server environment.' });
   }
   try {
     const ai = new GoogleGenAI({ apiKey: key });
@@ -149,6 +155,16 @@ app.get('/api/eval/run', (req, res) => {
 });
 
 app.post('/api/reset', (req, res) => {
+  const isProd = process.env.NODE_ENV === 'production';
+  const adminToken = process.env.ADMIN_RESET_TOKEN;
+  const allowDemoReset = process.env.ALLOW_DEMO_RESET === 'true';
+
+  if (isProd && !allowDemoReset) {
+    const provided = req.headers['x-admin-token'];
+    if (!adminToken || provided !== adminToken) {
+      return res.status(403).json({ error: 'Reset is disabled in production without valid admin token.' });
+    }
+  }
   const fresh = resetDb();
   res.json({ ...fresh, sops: SOP_DOCUMENTS });
 });

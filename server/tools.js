@@ -1,12 +1,22 @@
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
 import { retrieveSops } from './rag.js';
 
+export function findDuplicateWorkOrder(machineId, title) {
+  const db = readDb();
+  return db.workOrders.find(
+    (w) =>
+      w.machineId === machineId &&
+      w.status !== 'completed' &&
+      w.title.toLowerCase() === (title || '').toLowerCase()
+  );
+}
+
 // All 9 Tool API functions matching Architecture Slide 7
 export const toolExecutors = {
   search_machine({ query }) {
     const db = readDb();
     const q = (query || '').toLowerCase().trim();
-    const numMatch = q.match(/(?:machine\s*|m[-\s]?)(\d+)/i);
+    const numMatch = q.match(/(?:machine\s*|मशीन\s*|m[-\s]?)(\d+)/i);
     let matches = [];
     if (numMatch) {
       const num = parseInt(numMatch[1], 10);

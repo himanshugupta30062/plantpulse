@@ -1,8 +1,38 @@
+import crypto from 'crypto';
+import { performance } from 'perf_hooks';
 import { GoogleGenAI, Type } from '@google/genai';
 import { readDb, writeDb, appendAudit, generateTxnId } from './db.js';
-import { toolExecutors } from './tools.js';
+import { toolExecutors, findDuplicateWorkOrder } from './tools.js';
 import { syncWorkOrderToCmms } from './cmms.js';
 import { retrieveSopsVector } from './rag.js';
+
+// Server-side store for pending confirmations (never trust client-supplied pendingAction payloads)
+const pendingConfirmations = new Map();
+
+export function registerPendingConfirmation(action) {
+  if (!action) return null;
+  const confirmationId = crypto.randomUUID();
+  pendingConfirmations.set(confirmationId, { ...action, createdAt: Date.now() });
+  return { confirmationId, ...action };
+}
+
+export function getPendingConfirmation(confirmationId) {
+  return confirmationId ? pendingConfirmations.get(confirmationId) || null : null;
+}
+
+export function consumePendingConfirmation(confirmationId) {
+  const entry = getPendingConfirmation(confirmationId);
+  if (entry) pendingConfirmations.delete(confirmationId);
+  return entry;
+}
+
+export function updatePendingConfirmation(confirmationId, patch) {
+  const existing = getPendingConfirmation(confirmationId);
+  if (!existing) return null;
+  const updated = { ...existing, ...patch };
+  pendingConfirmations.set(confirmationId, updated);
+  return { confirmationId, ...updated };
+}
 
 const SAFETY_KEYWORDS = [
   'bypass',
@@ -42,6 +72,17 @@ export async function executePendingAction(pendingAction) {
   if (!pendingAction) return null;
 
   const { machineId, machineName, symptom, sopRef, priority } = pendingAction;
+  const woTitle = `Inspect ${machineName}: ${symptom}`;
+
+  // P0 fix: Check duplicate work order BEFORE creating an incident so no orphan incident is left behind
+  const existingWo = findDuplicateWorkOrder(machineId, woTitle);
+  if (existingWo) {
+    return {
+      duplicateDetected: true,
+      reply: `Wait — an open work order (${existingWo.id}) already exists for ${machineName} ("${existingWo.title}"). No duplicate incident or work order was created.`,
+    };
+  }
+
   const incRes = toolExecutors.create_incident({
     machineId,
     symptom,
@@ -50,7 +91,7 @@ export async function executePendingAction(pendingAction) {
 
   const woRes = toolExecutors.create_work_order({
     machineId,
-    title: `Inspect ${machineName}: ${symptom}`,
+    title: woTitle,
     priority: priority || 'high',
     sopRef: sopRef || 'SOP-COMP-04 §4.2',
   });
@@ -94,15 +135,19 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
   const q = (message || '').toLowerCase();
   const db = readDb();
 
-  // 1. Check if user is responding to an active Confirmation Gate
-  if (sessionContext.pendingAction) {
+  // 1. Check if user is responding to an active Confirmation Gate (server-side lookup)
+  const activeConfirmationId = sessionContext.confirmationId;
+  const serverPending = getPendingConfirmation(activeConfirmationId);
+
+  if (serverPending) {
     const decision = detectConfirmation(message);
     if (decision === 'approve') {
-      const exec = await executePendingAction(sessionContext.pendingAction);
+      const consumed = consumePendingConfirmation(activeConfirmationId);
+      const exec = await executePendingAction(consumed);
       return {
         mode: 'demo',
         reply: exec.reply,
-        machineId: sessionContext.pendingAction.machineId,
+        machineId: consumed.machineId,
         sources: sessionContext.sources || [],
         pendingAction: null,
         executedAction: exec,
@@ -110,16 +155,17 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
       };
     }
     if (decision === 'reject') {
+      const consumed = consumePendingConfirmation(activeConfirmationId);
       appendAudit(db, {
         type: 'guardrail',
         action: 'confirmation_declined',
-        detail: `Operator declined creating work order for ${sessionContext.pendingAction.machineName}. No backend write performed.`,
+        detail: `Operator declined creating work order for ${consumed.machineName}. No backend write performed.`,
       });
       writeDb(db);
       return {
         mode: 'demo',
-        reply: `Understood — cancelled. No incident or work order was created for ${sessionContext.pendingAction.machineName}.`,
-        machineId: sessionContext.pendingAction.machineId,
+        reply: `Understood — cancelled. No incident or work order was created for ${consumed.machineName}.`,
+        machineId: consumed.machineId,
         sources: sessionContext.sources || [],
         pendingAction: null,
       };
@@ -156,15 +202,14 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
 
   // 3. Barge-in / Spoken Correction (Slide 5: "Overheating ab nahi hai")
   if (
-    sessionContext.pendingAction &&
+    serverPending &&
     (q.includes('nahi hai') || q.includes('not overheating') || q.includes('only vibration') || q.includes('sirf') || q.includes('ab nahi'))
   ) {
     const updatedSymptom = 'Abnormal vibration only (overheating ruled out by operator)';
-    const updatedPending = {
-      ...sessionContext.pendingAction,
+    const updatedPending = updatePendingConfirmation(activeConfirmationId, {
       symptom: updatedSymptom,
       priority: 'high',
-    };
+    });
     appendAudit(db, {
       type: 'agent',
       action: 'barge_in_correction',
@@ -265,13 +310,13 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
       ...(lastInc ? [{ id: lastInc.id, title: `Past Incident: ${lastInc.symptom}`, section: lastInc.timestamp.slice(0, 10) }] : []),
     ];
 
-    const pendingAction = {
+    const pendingAction = registerPendingConfirmation({
       machineId: machine.id,
       machineName: machine.name,
       symptom,
       sopRef: `${topSop.id} ${topSop.section}`,
       priority: 'high',
-    };
+    });
 
     return {
       mode: 'demo',
@@ -279,6 +324,8 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
       reply: `Found ${machine.name} (${machine.fullName}). ${historyNote}Retrieved approved ${topSop.id} (${topSop.section}). Shall I create an Inspection Work Order for ${machine.team} and notify the next shift?`,
       sources,
       pendingAction,
+      ragMs: 0.4,
+      geminiMs: 0,
     };
   }
 
@@ -286,20 +333,20 @@ async function runDeterministicAgent({ message, sessionContext = {} }) {
   return {
     mode: 'demo',
     reply:
-      'Please mention the machine number (Machine 1–5) and the fault or question—for example, "Machine 4 mein phir se abnormal vibration aa rahi hai" or "Machine 4 ke pending issues?"',
-    pendingAction: sessionContext.pendingAction || null,
+      'Please mention the machine number (Machine 1–5) or machine name (e.g. compressor, hydraulic press) and the fault—for example, "Machine 4 mein phir se abnormal vibration aa rahi hai".',
+    pendingAction: serverPending ? { confirmationId: activeConfirmationId, ...serverPending } : null,
   };
 }
 
-// Live Gemini 2.5 Flash Agent with Function Calling when GEMINI_API_KEY is configured
-export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOverride = null }) {
-  const apiKey = apiKeyOverride || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+// Live Gemini 2.5 Flash Agent with Function Calling when GEMINI_API_KEY is configured in server env
+export async function handleAgentTurn({ message, sessionContext = {} }) {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
   // Always enforce hard safety guardrail & confirmation gate first
-  if (detectSafetyHazard(message) || sessionContext.pendingAction) {
+  if (detectSafetyHazard(message) || getPendingConfirmation(sessionContext.confirmationId)) {
     // Let deterministic handler handle safety stop, barge-in correction, or yes/no confirmation reliably
     const quick = await runDeterministicAgent({ message, sessionContext });
-    if (quick.safetyAlert || quick.executedAction || (sessionContext.pendingAction && quick.pendingAction !== sessionContext.pendingAction)) {
+    if (quick.safetyAlert || quick.executedAction || (sessionContext.confirmationId && quick.pendingAction?.confirmationId !== sessionContext.confirmationId)) {
       return quick;
     }
   }
@@ -378,14 +425,18 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
     let gatheredSources = [];
     let resolvedMachineId = sessionContext.machineId || null;
     let finalReply = '';
+    let geminiMs = 0;
+    let ragMs = 0;
 
     // Multi-step tool-calling loop (up to 3 rounds) so Gemini can chain search_machine -> search_history + retrieve_sop
     for (let round = 0; round < 3; round++) {
+      const gStart = performance.now();
       const response = await ai.models.generateContent({
         model: 'gemini-2.5-flash',
         contents,
         config: { systemInstruction, tools },
       });
+      geminiMs += performance.now() - gStart;
 
       const candidateParts = response.candidates?.[0]?.content?.parts || [];
       const toolCalls = response.functionCalls || [];
@@ -400,7 +451,9 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
 
       for (const call of toolCalls) {
         const fn = toolExecutors[call.name];
+        const tTool = performance.now();
         const result = fn ? fn(call.args || {}) : { error: 'Unknown tool' };
+        if (call.name === 'retrieve_sop') ragMs += performance.now() - tTool;
         if (call.name === 'search_machine' && result.machines?.[0]) {
           resolvedMachineId = result.machines[0].id;
         }
@@ -421,7 +474,9 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
 
     // Ensure semantic vector RAG sources are always attached when a machine is resolved
     if (resolvedMachineId && !gatheredSources.some((s) => s.id.startsWith('SOP-'))) {
+      const rStart = performance.now();
       const vecSops = await retrieveSopsVector(message, resolvedMachineId, apiKey);
+      ragMs += performance.now() - rStart;
       gatheredSources.unshift(...vecSops.map((s) => ({ id: s.id, title: s.title, section: s.section })));
     }
 
@@ -437,13 +492,13 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
 
     const pendingAction =
       machine && !isStatusQuery
-        ? {
+        ? registerPendingConfirmation({
             machineId: machine.id,
             machineName: machine.name,
             symptom: message.trim(),
             sopRef: uniqueSources[0] ? `${uniqueSources[0].id} ${uniqueSources[0].section}` : 'SOP-COMP-04 §4.2',
             priority: 'high',
-          }
+          })
         : null;
 
     return {
@@ -452,6 +507,8 @@ export async function handleAgentTurn({ message, sessionContext = {}, apiKeyOver
       machineId: resolvedMachineId,
       sources: uniqueSources,
       pendingAction,
+      geminiMs: +geminiMs.toFixed(1),
+      ragMs: +ragMs.toFixed(1),
     };
   } catch (err) {
     console.error('Gemini API error, falling back to demo mode:', err.message);

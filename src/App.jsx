@@ -50,12 +50,11 @@ export default function App() {
   const [listening, setListening] = useState(false);
   const [voiceOutput, setVoiceOutput] = useState(true);
   const [latencyMs, setLatencyMs] = useState(null);
+  const [latencyBreakdown, setLatencyBreakdown] = useState(null);
   const [activeMachineId, setActiveMachineId] = useState('M-04');
   const [activeSources, setActiveSources] = useState([]);
   const [pendingAction, setPendingAction] = useState(null);
   const [lastActionText, setLastActionText] = useState('Ready for operator voice input');
-  const [apiKey, setApiKey] = useState('');
-  const [showKeyInput, setShowKeyInput] = useState(false);
   const [keyStatus, setKeyStatus] = useState(null);
   const [speechLang, setSpeechLang] = useState('hi-IN');
   const [sopFilter, setSopFilter] = useState('');
@@ -126,16 +125,20 @@ export default function App() {
         body: JSON.stringify({
           message: trimmed,
           sessionContext: {
-            pendingAction,
+            confirmationId: pendingAction?.confirmationId || null,
             sources: activeSources,
             machineId: activeMachineId,
             history,
           },
-          apiKey: apiKey || undefined,
         }),
       });
       const data = await res.json();
       setLatencyMs(Math.round(performance.now() - t0));
+      setLatencyBreakdown({
+        ragMs: data.ragMs ?? null,
+        geminiMs: data.geminiMs ?? null,
+        serverMs: data.serverMs ?? null,
+      });
 
       if (data.machineId) setActiveMachineId(data.machineId);
       if (data.sources) setActiveSources(data.sources);
@@ -168,13 +171,13 @@ export default function App() {
   }
 
   async function handleConfirmation(approved) {
-    if (!pendingAction || loading) return;
+    if (!pendingAction?.confirmationId || loading) return;
     setLoading(true);
     try {
       const res = await fetch('/api/agent/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pendingAction, approved }),
+        body: JSON.stringify({ confirmationId: pendingAction.confirmationId, approved }),
       });
       const data = await res.json();
       setPendingAction(null);
@@ -254,13 +257,9 @@ export default function App() {
   }
 
   async function testGeminiKey() {
-    setKeyStatus({ loading: true, message: 'Testing key...' });
+    setKeyStatus({ loading: true, message: 'Testing server key...' });
     try {
-      const res = await fetch('/api/test-key', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: apiKey || undefined }),
-      });
+      const res = await fetch('/api/test-key', { method: 'POST' });
       const data = await res.json();
       setKeyStatus(data);
     } catch {
@@ -328,45 +327,25 @@ export default function App() {
           <span className="pill live">
             ● {activeMachine ? activeMachine.name : 'Machine 4'} | Connected
           </span>
-          <span className="pill">Latency: {latencyMs !== null ? `${latencyMs} ms` : '-- ms'}</span>
-          <span className={`pill ${apiKey || plantState?.geminiConfigured ? 'live' : 'warn'}`}>
-            {apiKey || plantState?.geminiConfigured ? 'Gemini 2.5 Flash Live' : 'Demo Mode (Offline RAG)'}
+          <span className="pill" title={latencyBreakdown ? `RAG: ${latencyBreakdown.ragMs}ms | Gemini: ${latencyBreakdown.geminiMs}ms | Server: ${latencyBreakdown.serverMs}ms` : ''}>
+            Latency: {latencyMs !== null ? `${latencyMs} ms` : '-- ms'}
+            {latencyBreakdown?.ragMs !== null && latencyBreakdown?.ragMs !== undefined ? ` (RAG ${latencyBreakdown.ragMs}ms)` : ''}
+          </span>
+          <span className={`pill ${plantState?.geminiConfigured ? 'live' : 'warn'}`}>
+            {plantState?.geminiConfigured ? 'Gemini 2.5 Flash Live' : 'Demo Mode (Offline RAG)'}
           </span>
           <button className="btn" onClick={() => setVoiceOutput((v) => !v)} title="Toggle Voice Playback">
             {voiceOutput ? <Volume2 size={15} /> : <VolumeX size={15} />}
             {voiceOutput ? 'Voice On' : 'Muted'}
           </button>
-          <button className="btn" onClick={() => setShowKeyInput((v) => !v)}>
-            <KeyRound size={15} /> API Key
+          <button className="btn" onClick={testGeminiKey} title="Test server GEMINI_API_KEY">
+            <KeyRound size={15} /> {keyStatus ? (keyStatus.valid ? 'Key Active' : 'Key Error') : 'Test Server Key'}
           </button>
           <button className="btn" onClick={handleResetDemo}>
             <RotateCcw size={15} /> Reset Demo
           </button>
         </div>
       </header>
-
-      {showKeyInput && (
-        <div style={{ padding: '10px 24px', background: '#0e1b35', borderBottom: '1px solid var(--border)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Gemini API Key:</span>
-          <input
-            id="gemini-api-key"
-            name="geminiApiKey"
-            type="password"
-            className="text-input"
-            style={{ maxWidth: 340 }}
-            placeholder="AIza... (or uses .env key if set)"
-            value={apiKey}
-            onChange={(e) => { setApiKey(e.target.value); setKeyStatus(null); }}
-          />
-          <button className="btn" onClick={testGeminiKey}>Test Key</button>
-          <button className="btn primary" onClick={() => setShowKeyInput(false)}>Done</button>
-          {keyStatus && (
-            <span className={`pill ${keyStatus.valid ? 'live' : 'warn'}`} style={{ maxWidth: 480, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {keyStatus.message}
-            </span>
-          )}
-        </div>
-      )}
 
       {/* KPI & Pilot Impact Strip (Slide 10 & 11) */}
       <div style={{ display: 'flex', gap: 16, padding: '8px 24px', background: '#081020', borderBottom: '1px solid var(--border)', fontSize: 12, color: 'var(--text-muted)', flexWrap: 'wrap' }}>
