@@ -90,7 +90,7 @@ test('MaintainX adapter fails closed on external-ID endpoint rejection without i
 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'PATCH');
-  assert.match(calls[0].url, /\\/workorders\\/external\\/WO-MX-104$/);
+  assert.ok(calls[0].url.endsWith('/workorders/external/WO-MX-104'));
   assert.equal(result.synced, false);
   assert.equal(result.statusCode, 404);
   assert.match(result.error, /External-ID upsert is unavailable/);
