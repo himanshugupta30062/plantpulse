@@ -66,6 +66,14 @@ export default function App() {
   const [cmmsSyncLoading, setCmmsSyncLoading] = useState(null);
   const [evalError, setEvalError] = useState('');
   const [voiceBenchmarkExpected, setVoiceBenchmarkExpected] = useState('मशीन नंबर 3 में बार-बार vibration हो रही है। संभावित कारण और recommended action बताओ।');
+  const [voiceTestCondition, setVoiceTestCondition] = useState('quiet');
+  const [voiceTestStudyId, setVoiceTestStudyId] = useState('pilot-1');
+  const [voiceTestPhraseId, setVoiceTestPhraseId] = useState('phrase-01');
+  const [voiceTestRepeat, setVoiceTestRepeat] = useState('1');
+  const [voiceTestSpeaker, setVoiceTestSpeaker] = useState('speaker-01');
+  const [voiceTestMicrophone, setVoiceTestMicrophone] = useState('');
+  const [voiceTestDistance, setVoiceTestDistance] = useState('');
+  const [voiceTestNotes, setVoiceTestNotes] = useState('');
   const [voiceBenchmarkStatus, setVoiceBenchmarkStatus] = useState('idle');
   const [voiceBenchmarkResult, setVoiceBenchmarkResult] = useState(null);
   const [voiceBenchmarkError, setVoiceBenchmarkError] = useState('');
@@ -332,6 +340,21 @@ export default function App() {
     }
   }
 
+  function getVoiceTestMetadata() {
+    return {
+      studyId: voiceTestStudyId.trim() || null,
+      phraseId: voiceTestPhraseId.trim() || null,
+      repeatNumber: Number(voiceTestRepeat) > 0 ? Number(voiceTestRepeat) : null,
+      speakerPseudonym: voiceTestSpeaker.trim() || null,
+      condition: voiceTestCondition,
+      microphone: voiceTestMicrophone.trim() || null,
+      approximateSpeakingDistanceCm: Number(voiceTestDistance) > 0 ? Number(voiceTestDistance) : null,
+      browserUserAgent: navigator.userAgent,
+      platform: navigator.platform || null,
+      notes: voiceTestNotes.trim() || null,
+    };
+  }
+
   function exportVoiceBenchmark() {
     if (!voiceBenchmarkResult) return;
     const blob = new Blob([JSON.stringify(voiceBenchmarkResult, null, 2)], { type: 'application/json' });
@@ -422,6 +445,7 @@ export default function App() {
         setLiveBenchmarkResult({
           runId: voiceRun.runId,
           timestamp: new Date().toISOString(),
+          fieldTest: getVoiceTestMetadata(),
           recognizer: 'Gemini Live streaming transcription',
           language: speechLang,
           expectedText: voiceRun.expectedText,
@@ -445,6 +469,7 @@ export default function App() {
         const result = {
           runId: voiceRun.runId,
           timestamp: new Date().toISOString(),
+          fieldTest: getVoiceTestMetadata(),
           language: speechLang,
           expectedText: voiceRun.expectedText || null,
           recognizedText: trimmed,
@@ -1282,6 +1307,42 @@ export default function App() {
                 <span className={`pill ${voiceBenchmarkStatus === 'complete' ? 'live' : 'warn'}`}>
                   {voiceBenchmarkStatus === 'idle' ? 'Not run' : voiceBenchmarkStatus.replace('_', ' ')}
                 </span>
+              </div>
+
+              <div className="context-card" style={{ marginBottom: 14 }}>
+                <div className="context-label">Field-test session details</div>
+                <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginTop: 10 }}>
+                  <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Study ID
+                    <input value={voiceTestStudyId} onChange={(event) => setVoiceTestStudyId(event.target.value)} placeholder="pilot-1" />
+                  </label>
+                  <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Phrase ID
+                    <input value={voiceTestPhraseId} onChange={(event) => setVoiceTestPhraseId(event.target.value)} placeholder="phrase-01" />
+                  </label>
+                  <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Repeat number
+                    <input type="number" min="1" step="1" value={voiceTestRepeat} onChange={(event) => setVoiceTestRepeat(event.target.value)} />
+                  </label>
+                  <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Speaker pseudonym
+                    <input value={voiceTestSpeaker} onChange={(event) => setVoiceTestSpeaker(event.target.value)} placeholder="speaker-01" />
+                  </label>
+                  <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Test condition
+                    <select value={voiceTestCondition} onChange={(event) => setVoiceTestCondition(event.target.value)}>
+                      <option value="quiet">Quiet</option>
+                      <option value="machinery">Machinery</option>
+                      <option value="fan_ventilation">Fan / ventilation</option>
+                      <option value="background_speech">Background speech</option>
+                    </select>
+                  </label>
+                  <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Microphone / device
+                    <input value={voiceTestMicrophone} onChange={(event) => setVoiceTestMicrophone(event.target.value)} placeholder="e.g. iPhone built-in mic" />
+                  </label>
+                  <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Speaking distance (cm)
+                    <input type="number" min="1" step="1" value={voiceTestDistance} onChange={(event) => setVoiceTestDistance(event.target.value)} placeholder="Approximate" />
+                  </label>
+                  <label style={{ display: 'grid', gap: 5, fontSize: 12 }}>Notes (no sensitive plant data)
+                    <input value={voiceTestNotes} onChange={(event) => setVoiceTestNotes(event.target.value)} placeholder="Optional setup notes" />
+                  </label>
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>Browser and platform details are captured automatically. Use pseudonyms; do not enter operator names or confidential plant information.</div>
               </div>
 
               <div className="context-card" style={{ marginBottom: 14 }}>
