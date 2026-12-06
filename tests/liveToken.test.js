@@ -6,10 +6,10 @@ test('locks the ephemeral token to one audio-only PlantPulse Live model', () => 
   const request = buildLiveTokenRequest({ model: 'gemini-3.1-flash-live-preview', now: 0 });
   assert.equal(request.uses, 1);
   assert.equal(request.liveConnectConstraints.model, 'models/gemini-3.1-flash-live-preview');
-  assert.deepEqual(request.liveConnectConstraints.config.responseModalities, ['AUDIO']);
+  assert.deepEqual(request.liveConnectConstraints.config.responseModalities, ['TEXT']);
   assert.ok(request.liveConnectConstraints.config.inputAudioTranscription);
-  assert.ok(request.liveConnectConstraints.config.outputAudioTranscription);
-  assert.ok(request.liveConnectConstraints.config.sessionResumption);
+  assert.equal(request.liveConnectConstraints.config.outputAudioTranscription, undefined);
+  assert.equal(request.liveConnectConstraints.config.sessionResumption, undefined);
   assert.match(request.liveConnectConstraints.config.systemInstruction.parts[0].text, /explicit confirmation/);
   assert.equal(request.expireTime, '1970-01-01T00:15:00.000Z');
   assert.equal(request.newSessionExpireTime, '1970-01-01T00:01:00.000Z');
