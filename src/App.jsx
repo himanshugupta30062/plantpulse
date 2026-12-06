@@ -473,7 +473,7 @@ export default function App() {
         const result = {
           runId: voiceRun.runId,
           timestamp: new Date().toISOString(),
-          fieldTest: getVoiceTestMetadata(),
+          fieldTest: voiceRun.fieldTest,
           language: speechLang,
           expectedText: voiceRun.expectedText || null,
           recognizedText: trimmed,
