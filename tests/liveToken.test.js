@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLiveTokenRequest, createEphemeralLiveToken } from '../server/live.js';
 
-test('locks the ephemeral token to one audio-only PlantPulse Live model', () => {
+test('locks the ephemeral token to the PlantPulse streaming transcription model', () => {
   const request = buildLiveTokenRequest({ model: 'gemini-3.5-transcribe-live', now: 0 });
   assert.equal(request.uses, 1);
   assert.equal(request.liveConnectConstraints.model, 'models/gemini-3.5-transcribe-live');
