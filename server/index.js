@@ -121,7 +121,7 @@ app.post('/api/test-key', async (req, res) => {
       model: 'gemini-2.5-flash',
       contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
     });
-    res.json({ valid: true, status: 'active', message: `Gemini 2.5 Flash Live (${out.text?.trim() || 'OK'})` });
+    res.json({ valid: true, status: 'active', message: `Gemini 2.5 Flash API connected (request/response): ${out.text?.trim() || 'OK'}` });
   } catch (err) {
     res.json({ valid: false, status: 'error', message: err.message || 'API key test failed' });
   }
