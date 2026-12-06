@@ -12,7 +12,7 @@ import {
   consumePendingConfirmation,
   getPendingConfirmation,
 } from './agent.js';
-import { getCmmsConfig, setCmmsConfig, syncWorkOrderToCmms } from './cmms.js';
+import { getCmmsConfig, syncWorkOrderToCmms } from './cmms.js';
 import { runValidationSuite } from './eval.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -131,10 +131,6 @@ app.get('/api/cmms/config', (req, res) => {
   res.json(getCmmsConfig());
 });
 
-app.post('/api/cmms/config', (req, res) => {
-  const { url, apiKey } = req.body || {};
-  res.json(setCmmsConfig({ url, apiKey }));
-});
 
 app.get('/api/cmms/work-orders', (req, res) => {
   const db = readDb();
@@ -149,7 +145,9 @@ app.post('/api/cmms/sync/:id', async (req, res) => {
   appendAudit(db, {
     type: 'cmms',
     action: 'manual_cmms_sync',
-    detail: `Synced ${wo.id} to ${syncRes.endpoint} (HTTP ${syncRes.statusCode})`,
+    detail: syncRes.synced
+      ? `External CMMS accepted ${wo.id} at ${syncRes.endpoint} (HTTP ${syncRes.statusCode}).`
+      : `CMMS sync not completed for ${wo.id}: ${syncRes.message || syncRes.error || 'No external endpoint configured'}.`,
     txnId: wo.txnId,
   });
   writeDb(db);

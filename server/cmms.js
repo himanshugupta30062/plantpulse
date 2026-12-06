@@ -1,23 +1,26 @@
-// Live CMMS REST / Webhook Connector
-// Syncs created incidents and work orders to an external CMMS API (e.g. UpKeep, Fiix, Odoo, SAP PM webhook)
-// when CMMS_API_URL is configured, or logs to the built-in CMMS-compatible REST mirror.
-
-let runtimeCmmsConfig = {
+// Server-side CMMS REST/webhook connector. Configure credentials through server environment variables.
+const runtimeCmmsConfig = {
   url: process.env.CMMS_API_URL || '',
   apiKey: process.env.CMMS_API_KEY || '',
 };
 
 export function getCmmsConfig() {
+  const configured = Boolean(runtimeCmmsConfig.url);
+  let displayUrl = '/api/cmms/work-orders';
+  if (configured) {
+    try {
+      const parsed = new URL(runtimeCmmsConfig.url);
+      displayUrl = `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      displayUrl = 'Configured endpoint';
+    }
+  }
   return {
-    configured: Boolean(runtimeCmmsConfig.url),
-    url: runtimeCmmsConfig.url ? runtimeCmmsConfig.url : 'Built-in CMMS REST Mirror (/api/cmms/work-orders)',
+    configured,
+    mode: configured ? 'external_webhook' : 'local_mirror',
+    url: displayUrl,
+    verification: configured ? 'not_verified' : 'local_only',
   };
-}
-
-export function setCmmsConfig({ url, apiKey }) {
-  if (typeof url === 'string') runtimeCmmsConfig.url = url.trim();
-  if (typeof apiKey === 'string') runtimeCmmsConfig.apiKey = apiKey.trim();
-  return getCmmsConfig();
 }
 
 export async function syncWorkOrderToCmms(workOrder) {
@@ -26,7 +29,7 @@ export async function syncWorkOrderToCmms(workOrder) {
     assetCode: workOrder.machineId,
     assetName: workOrder.machineName,
     summary: workOrder.title,
-    priority: workOrder.priority.toUpperCase(),
+    priority: String(workOrder.priority || 'medium').toUpperCase(),
     assignedTeam: workOrder.assignedTeam,
     sopReference: workOrder.sopRef,
     status: workOrder.status,
@@ -36,10 +39,11 @@ export async function syncWorkOrderToCmms(workOrder) {
 
   if (!runtimeCmmsConfig.url) {
     return {
-      synced: true,
+      synced: false,
       mode: 'local_cmms_mirror',
-      statusCode: 201,
+      statusCode: null,
       endpoint: '/api/cmms/work-orders',
+      message: 'No external CMMS configured. Work order remains in the local demo store.',
       payload,
     };
   }
@@ -47,26 +51,28 @@ export async function syncWorkOrderToCmms(workOrder) {
   try {
     const headers = { 'Content-Type': 'application/json' };
     if (runtimeCmmsConfig.apiKey) {
-      headers['Authorization'] = `Bearer ${runtimeCmmsConfig.apiKey}`;
+      headers.Authorization = `Bearer ${runtimeCmmsConfig.apiKey}`;
     }
-    const resp = await fetch(runtimeCmmsConfig.url, {
+    const response = await fetch(runtimeCmmsConfig.url, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
     });
     return {
-      synced: resp.ok,
-      mode: 'external_cmms_api',
-      statusCode: resp.status,
+      synced: response.ok,
+      mode: 'external_webhook',
+      statusCode: response.status,
       endpoint: runtimeCmmsConfig.url,
+      message: response.ok ? 'External CMMS accepted the work-order request.' : 'External CMMS rejected the work-order request.',
       payload,
     };
-  } catch (err) {
+  } catch (error) {
     return {
       synced: false,
-      mode: 'external_cmms_api',
+      mode: 'external_webhook',
       statusCode: 0,
-      error: err.message,
+      error: error.name === 'TimeoutError' ? 'CMMS request timed out after 10 seconds.' : error.message,
       endpoint: runtimeCmmsConfig.url,
       payload,
     };
