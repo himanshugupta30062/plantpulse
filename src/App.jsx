@@ -500,6 +500,13 @@ export default function App() {
   }
 
   function toggleMic() {
+    if (liveVoiceRef.current) {
+      liveVoiceRef.current.stop();
+      liveVoiceRef.current = null;
+      setListening(false);
+      setLiveVoiceStatus('idle');
+      return;
+    }
     if (listening && recognitionRef.current) {
       recognitionRef.current.stop();
       setListening(false);
