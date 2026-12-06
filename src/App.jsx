@@ -59,6 +59,9 @@ export default function App() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [listening, setListening] = useState(false);
+  const [voicePhase, setVoicePhase] = useState('waiting'); // waiting | listening | transcribing | understanding | responding
+  const [autoSubmitVoice, setAutoSubmitVoice] = useState(true);
+  const [interimTranscript, setInterimTranscript] = useState('');
   const [liveVoiceStatus, setLiveVoiceStatus] = useState('idle');
   const [voiceOutput, setVoiceOutput] = useState(true);
   const [latencyMs, setLatencyMs] = useState(null);
@@ -94,6 +97,7 @@ export default function App() {
   const recognitionRef = useRef(null);
   const liveVoiceRef = useRef(null);
   const voiceMeterRef = useRef(null);
+  const inFlightRef = useRef(false);
   const chatEndRef = useRef(null);
 
   function apiFetch(url, options = {}) {
@@ -260,18 +264,21 @@ export default function App() {
 
     const rec = new SpeechRecognition();
     rec.lang = speechLang;
+    rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 5;
+    rec.maxAlternatives = 1;
     const run = {
       expectedText,
       ambientNoise,
       fieldTest: getVoiceTestMetadata(),
       recognitionStartedAt: performance.now(),
-      transcript: '',
       finalTranscript: '',
+      interim: '',
+      transcript: '',
       transcriptReadyAt: null,
       error: null,
       finished: false,
+      submitted: false,
     };
 
     if (voiceMeterRef.current) {
@@ -283,20 +290,21 @@ export default function App() {
     }
 
     rec.onresult = (event) => {
-      const results = Array.from(event.results);
-      const chooseAlternative = (result) => {
-        const alternatives = Array.from({ length: result.length }, (_, index) => result[index]).filter(Boolean);
-        // Prefer a candidate that preserves an explicit machine identifier; otherwise use the recognizer's top result.
-        return alternatives.find((candidate) => /\\bmachine\\s*(?:number\\s*)?(?:[1-5]|one|won|two|to|too|three|tree|four|for|five)\\b/i.test(candidate.transcript || ''))
-          || alternatives[0];
-      };
-      run.transcript = results.map((result) => chooseAlternative(result)?.transcript || '').join(' ').trim();
-      run.finalTranscript = results
-        .filter((result) => result.isFinal)
-        .map((result) => chooseAlternative(result)?.transcript || '')
-        .join(' ')
-        .trim();
+      const finals = [];
+      const interims = [];
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        const text = String(res[0]?.transcript || '').trim();
+        if (!text) continue;
+        if (res.isFinal) finals.push(text);
+        else interims.push(text);
+      }
+      run.finalTranscript = finals.join(' ').replace(/\s+/g, ' ').trim();
+      run.interim = interims.join(' ').replace(/\s+/g, ' ').trim();
+      run.transcript = [run.finalTranscript, run.interim].filter(Boolean).join(' ').trim();
       run.transcriptReadyAt = performance.now();
+      setInterimTranscript(run.transcript);
+      if (!expectedText) setInput(run.transcript);
     };
 
     rec.onerror = (event) => {
@@ -311,8 +319,10 @@ export default function App() {
       recognitionRef.current = null;
       const speechLevels = stopVoiceMeter();
 
-      const transcript = run.finalTranscript || (run.error ? '' : run.transcript);
+      const transcript = (run.finalTranscript || (run.error ? '' : run.transcript)).trim();
+      setInterimTranscript('');
       if (!transcript) {
+        setVoicePhase('waiting');
         const reason = run.error
           ? `Microphone transcription failed (${run.error}). Check microphone permission, network access, and browser speech support, then try again.`
           : 'No final transcript was received. Speak a complete sentence, wait briefly, and try again.';
@@ -323,6 +333,16 @@ export default function App() {
         }
         return;
       }
+
+      if (!expectedText) setInput(transcript);
+
+      if (!expectedText && !autoSubmitVoice) {
+        setVoicePhase('transcribing');
+        return;
+      }
+
+      if (run.submitted || inFlightRef.current) return;
+      run.submitted = true;
 
       if (expectedText) {
         setVoiceBenchmarkStatus('processing');
@@ -342,6 +362,8 @@ export default function App() {
 
     recognitionRef.current = rec;
     setListening(true);
+    setVoicePhase('listening');
+    setInterimTranscript('');
     if (expectedText) setVoiceBenchmarkStatus('listening');
     try {
       rec.start();
@@ -487,8 +509,10 @@ export default function App() {
 
   async function sendMessage(textToSend, voiceRun = null) {
     const trimmed = (textToSend ?? input).trim();
-    if (!trimmed || loading) return;
+    if (!trimmed || loading || inFlightRef.current) return;
 
+    inFlightRef.current = true;
+    setVoicePhase('understanding');
     stopSpeaking(); // Barge-in stops agent TTS immediately
     setInput('');
     setMessages((prev) => [...prev, { role: 'operator', text: trimmed }]);
@@ -659,7 +683,9 @@ export default function App() {
       }
       setMessages((prev) => [...prev, { role: 'safety', text: message }]);
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
+      setVoicePhase('waiting');
     }
   }
 
@@ -686,7 +712,9 @@ export default function App() {
       speakText(data.reply);
       await refreshState();
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
+      setVoicePhase('waiting');
     }
   }
 
@@ -715,10 +743,13 @@ export default function App() {
       },
       onTranscript: (transcript) => {
         const clean = String(transcript || '').trim();
-        if (clean) {
-          setListening(false);
-          sendMessage(clean);
-        }
+        if (!clean || liveVoiceRef.current !== live || inFlightRef.current) return;
+        live.stop();
+        liveVoiceRef.current = null;
+        setListening(false);
+        setLiveVoiceStatus('idle');
+        setInput(clean);
+        sendMessage(clean);
       },
       onError: (message) => {
         setLiveVoiceStatus('error');
@@ -1001,26 +1032,51 @@ export default function App() {
         {activeTab === 'live' && (
           <div className="live-grid">
             <div className="panel">
-              <div className="panel-header">
-                <strong>Voice-First Conversation (Hindi / Hinglish / English)</strong>
-                <select
-                  id="speech-lang"
-                  name="speechLang"
-                  value={speechLang}
-                  onChange={(e) => setSpeechLang(e.target.value)}
-                  className="speech-language-select"
-                >
-                  <option value="en-IN">Mic: English (India) — default</option>
-                  <option value="en-US">Mic: English (US)</option>
-                  <option value="hi-IN">Mic: Hindi / Hinglish</option>
-                </select>
+              <div className="panel-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <strong>Voice-First Conversation</strong>
+                  <span className={`pill ${voicePhase === 'listening' ? 'live' : voicePhase === 'understanding' ? 'warn' : ''}`} style={{ fontSize: 11 }}>
+                    State: {voicePhase.toUpperCase()}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer', color: 'var(--text-muted)' }}>
+                    <input
+                      type="checkbox"
+                      checked={autoSubmitVoice}
+                      onChange={(e) => setAutoSubmitVoice(e.target.checked)}
+                    />
+                    Auto-send voice
+                  </label>
+                  <select
+                    id="speech-lang"
+                    name="speechLang"
+                    value={speechLang}
+                    onChange={(e) => setSpeechLang(e.target.value)}
+                    className="speech-language-select"
+                  >
+                    <option value="en-IN">Mic: English (India) — default</option>
+                    <option value="en-US">Mic: English (US)</option>
+                    <option value="hi-IN">Mic: Hindi / Hinglish</option>
+                  </select>
+                </div>
               </div>
+
+              {(interimTranscript || voicePhase === 'transcribing') && (
+                <div className="context-card" style={{ marginBottom: 10, padding: '8px 12px', borderColor: 'var(--accent-blue, #3b82f6)' }}>
+                  <div className="context-label">
+                    {voicePhase === 'transcribing' ? 'Review & Edit Recognized Sentence, then click Send' : 'Live Speech Capture'}
+                  </div>
+                  <div style={{ fontSize: 13 }}>{interimTranscript || input}</div>
+                </div>
+              )}
 
               <div className="chat-stream">
                 {messages.map((m, idx) => (
                   <div key={idx} className={`msg-bubble ${m.role}`}>
                     <div className="msg-role">
                       {m.role === 'operator' ? 'Operator' : m.role === 'safety' ? 'Safety Guardrail' : 'PlantPulse'}
+                      {m.mode ? ` • ${m.mode}` : ''}
                       {m.txnId ? ` • ${m.txnId}` : ''}
                     </div>
                     <div>{m.text}</div>
