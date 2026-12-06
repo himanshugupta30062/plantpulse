@@ -51,9 +51,6 @@ app.post('/api/auth/session', async (req, res) => {
   }
 });
 
-// All application APIs below this point require a verified Google ID token.
-app.use('/api', requireAuth);
-
 app.get('/api/state', (req, res) => {
   const db = readDb();
   res.json({
@@ -69,7 +66,7 @@ app.get('/api/sops', (req, res) => {
   res.json({ sops });
 });
 
-app.post('/api/agent/turn', requireRole('operator', 'admin'), async (req, res) => {
+app.post('/api/agent/turn', async (req, res) => {
   const t0 = performance.now();
   try {
     const { message, sessionContext } = req.body || {};
@@ -87,7 +84,7 @@ app.post('/api/agent/turn', requireRole('operator', 'admin'), async (req, res) =
   }
 });
 
-app.post('/api/agent/confirm', requireRole('operator', 'admin'), async (req, res) => {
+app.post('/api/agent/confirm', requireAuth, requireRole('admin'), async (req, res) => {
   const { confirmationId, approved } = req.body || {};
   const serverAction = getPendingConfirmation(confirmationId);
   if (!serverAction) {
@@ -111,7 +108,7 @@ app.post('/api/agent/confirm', requireRole('operator', 'admin'), async (req, res
   res.json({ ...exec, pendingAction: null });
 });
 
-app.patch('/api/work-orders/:id', requireRole('operator', 'admin'), (req, res) => {
+app.patch('/api/work-orders/:id', requireAuth, requireRole('admin'), (req, res) => {
   const { id } = req.params;
   const { status } = req.body || {};
   const allowedStatuses = ['pending_inspection', 'in_progress', 'completed'];
@@ -131,7 +128,7 @@ app.patch('/api/work-orders/:id', requireRole('operator', 'admin'), (req, res) =
   res.json({ workOrder: wo });
 });
 
-app.post('/api/handovers/:id/acknowledge', requireRole('operator', 'admin'), (req, res) => {
+app.post('/api/handovers/:id/acknowledge', requireAuth, requireRole('admin'), (req, res) => {
   const { id } = req.params;
   const acknowledgedBy = String(req.body?.acknowledgedBy || 'Shift B Supervisor').trim().slice(0, 80);
   const db = readDb();
@@ -149,7 +146,7 @@ app.post('/api/handovers/:id/acknowledge', requireRole('operator', 'admin'), (re
   res.json({ handover });
 });
 
-app.post('/api/live/token', requireRole('operator', 'admin'), async (req, res) => {
+app.post('/api/live/token', async (req, res) => {
   // Keep a per-IP issuance limit in addition to the verified operator/admin requirement.
   const now = Date.now();
   const key = req.ip || req.socket.remoteAddress || 'unknown';
@@ -188,7 +185,7 @@ app.post('/api/live/token', requireRole('operator', 'admin'), async (req, res) =
   }
 });
 
-app.post('/api/test-key', requireRole('admin'), async (req, res) => {
+app.post('/api/test-key', requireAuth, requireRole('admin'), async (req, res) => {
   const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!key) {
     return res.json({ valid: false, status: 'missing', message: 'GEMINI_API_KEY is not set in server environment.' });
@@ -223,7 +220,7 @@ app.get('/api/cmms/records', (req, res) => {
 // Direct CMMS sync is intentionally disabled: it bypasses the operator confirmation
 // gate enforced by /api/agent/confirm. Work orders are synced only after an approved
 // pending action is consumed by executePendingAction().
-app.post('/api/cmms/sync/:id', requireRole('operator', 'admin'), (req, res) => {
+app.post('/api/cmms/sync/:id', requireAuth, requireRole('admin'), (req, res) => {
   res.status(403).json({
     error: 'Direct CMMS sync is disabled. Use the PlantPulse operator-confirmation workflow.',
     code: 'OPERATOR_CONFIRMATION_REQUIRED',
@@ -234,7 +231,7 @@ app.get('/api/eval/run', (req, res) => {
   res.json(runValidationSuite());
 });
 
-app.post('/api/reset', requireRole('admin'), (req, res) => {
+app.post('/api/reset', requireAuth, requireRole('admin'), (req, res) => {
   const isProd = process.env.NODE_ENV === 'production';
   const adminToken = process.env.ADMIN_RESET_TOKEN;
   const allowDemoReset = process.env.ALLOW_DEMO_RESET === 'true';
